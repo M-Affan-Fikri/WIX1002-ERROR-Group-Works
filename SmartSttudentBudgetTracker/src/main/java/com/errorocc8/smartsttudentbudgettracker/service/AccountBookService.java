@@ -28,6 +28,10 @@ public final class AccountBookService {
         this.openingSupplier = Objects.requireNonNull(openingSupplier);
     }
 
+    public OpeningBalance getOpeningBalance() {
+        return currentOpening();
+    }
+
     public BigDecimal currentAvailableBalance(Transaction[] transactions) {
         AccountBookEntry[] statement = statement(transactions);
         return statement[statement.length - 1].balance();
