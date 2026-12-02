@@ -38,10 +38,27 @@ These are responsibility labels, not approved Java class names or method signatu
 | Transaction record | Holds the transaction fields and any approved special-role reference data. IDs and category references remain stable. |
 | Transaction service | Validates requests and coordinates add, edit and delete operations. It is the backend entry point for the transaction use cases. |
 | Transaction store | Keeps transaction objects in a plain array and tracks the number of occupied entries with a separate integer counter. It supports lookup by transaction ID. |
-| Category service/store | Supplies standard and custom categories compatible with the selected transaction type. Used custom categories are archived/deactivated instead of destructively deleted. |
+| Category service/store | Keeps Income and Expense categories in separate plain arrays, each with its own integer count. Supplies compatible standard and custom categories. Used custom categories are archived/deactivated instead of destructively deleted. |
+| Category model | Uses a shared category base type with standard and custom category variants, since built-in categories cannot be deleted while custom categories can be archived and reactivated. |
+| Shared ID counter service | Manages separate next-ID sequences for `TXN`, `INC-CAT` and `EXP-CAT` in `id_counters.txt`. Feature code requests an ID through this shared service instead of editing the shared file directly. Khairul coordinates its cross-feature contract. |
 | TXT persistence component | Loads and saves transaction records and the shared ID counter, validates file headers and records, and reports recoverable or invalid data explicitly. |
 
-The final package layout, class names, visibility, and method signatures should be recorded in an approved technical design before implementation. The transaction store should expose validated records to other features through approved interfaces; other features must not edit the transaction TXT file directly.
+The selected package is `com.errorocc8.smartsttudentbudgettracker.model`. `Transaction` is immutable and represents ordinary `STANDARD` Income/Expense records. `Category` is an abstract base type with `StandardCategory` and `CustomCategory` variants; this inheritance reflects their different lifecycle rules. The transaction store should expose validated records to other features through approved interfaces; other features must not edit the transaction TXT file directly.
+
+### 3.1 Implemented foundation in the local working tree
+
+The initial domain/storage layer is implemented under `src/main/java/com/errorocc8/smartsttudentbudgettracker/`:
+
+- `model/Transaction` is immutable, rounds `BigDecimal` amounts to two places with `HALF_UP`, rejects non-positive stored amounts, and sets the initial role to `STANDARD`.
+- `model/Category` has `StandardCategory` and `CustomCategory` subclasses to represent their different lifecycle rules.
+- `store/TransactionStore` uses a 100-slot plain array, a separate count, and doubles the array when it fills. It supports lookup, add, replace-with-stable-ID, and low-level removal.
+- `store/CategoryStore` uses separate 100-slot Income and Expense arrays with separate counts, seeds the fixed built-in categories, and supports custom category add/archive/reactivation/rename with name uniqueness.
+- `service/TransactionValidator` checks date, category type and status, and keeps Savings Interest out of the ordinary Income flow.
+- `service/TransactionService` coordinates validated add/edit/delete, requires delete confirmation, and can load/save through the injected `TransactionFileStore`.
+- `service/CategoryService` coordinates custom category add/rename/archive and `CategoryFileStore` persistence.
+- `store/TransactionFileStore` and `store/CategoryFileStore` implement the provisional TXT header, escaping, null-marker and atomic-replacement format; missing files require explicit initialization confirmation.
+
+The shared ID counter service and cross-file journal recovery remain integration handoff items for Khairul. The services accept injected ID suppliers and keep the shared counter file outside Feature 1 code. The current deletion-confirmation flag is a backend guard; connecting it to the eventual GUI remains outside this slice.
 
 ## 4. Transaction record proposal
 
@@ -52,13 +69,19 @@ The final package layout, class names, visibility, and method signatures should 
 | Description | Text | Required; blank-only input is invalid. |
 | Amount | `BigDecimal` in memory; canonical two-decimal text in storage | Required; greater than zero; rounded using `HALF_UP` at input-storage. |
 | Type | A constrained value representing `INCOME` or `EXPENSE` | Required; drives category validation. |
-| Category reference | Stable category ID or other approved stable reference | Required; category must exist, be active, and match the transaction type. |
+| Category reference | Stable category ID | Required; category must exist, be active, and match the transaction type. |
 | Payment method | Optional constrained value | Descriptive only; blank and “Prefer Not to Say” remain distinct. |
 | Notes | Optional text | Empty and null are distinct in persistence. |
-| Transaction role | Proposed constrained value | Needed to distinguish regular Income from `REFUND` and Savings Interest under their approved rules. Exact representation is open. |
+| Transaction role | Constrained value | Required on every transaction. Ordinary Income and Expense use `STANDARD`; Refund and Savings Interest roles are reserved for their later implementation slices. |
 | Related record references | Optional stable IDs | Used only where an approved special transaction role requires them; never inferred from description text. |
 
-Editing preserves the ID. Deletion removes the record from the active transaction set but must not lower or rewind the next-ID counter. The selected array capacity and growth policy are open design decisions (see Section 8).
+Editing preserves the ID. Deletion removes the record from the active transaction set but must not lower or rewind the next-ID counter. Use a plain `Transaction[]` that starts with 100 slots and doubles when full, alongside a separate integer count. Amzar approved this policy on 2026-12-02.
+
+### 4.1 Category design decision
+
+Amzar approved on 2026-12-02 that Income and Expense categories use separate plain Java arrays, each with its own integer count. Every category has a stable ID, name, standard/custom status and active/archive status. A transaction stores the category ID, not only the displayed name. Built-in categories use permanent descriptive fixed IDs, such as `STD-INCOME-ALLOWANCE` and `STD-EXPENSE-FOOD`. Amzar approved this ID format on 2026-12-02. Built-in IDs stay fixed if their displayed category name changes. The built-in IDs are: `STD-INCOME-ALLOWANCE`, `STD-INCOME-SCHOLARSHIP`, `STD-INCOME-PART-TIME-JOB`, `STD-INCOME-FREELANCE`, `STD-INCOME-BUSINESS`, `STD-INCOME-GIFT`, `STD-INCOME-SAVINGS-INTEREST`, `STD-INCOME-OTHER`, `STD-EXPENSE-FOOD-BEVERAGES`, `STD-EXPENSE-TRANSPORTATION`, `STD-EXPENSE-EDUCATION`, `STD-EXPENSE-ACCOMMODATION`, `STD-EXPENSE-UTILITIES`, `STD-EXPENSE-HEALTHCARE`, `STD-EXPENSE-ENTERTAINMENT`, `STD-EXPENSE-SHOPPING`, `STD-EXPENSE-PERSONAL-CARE`, and `STD-EXPENSE-OTHER`. Custom Income categories use an `INC-CAT-0001` sequence and custom Expense categories use an `EXP-CAT-0001` sequence, with separate counters in the shared `id_counters.txt`. Only custom categories are stored together in one `categories.txt` file with an explicit transaction type field, then loaded into their respective arrays. Built-in categories are recreated from the fixed code-defined list at startup. The exact counter-file schema and category row/header schema remain open; the shared counter design must be coordinated with Khairul.
+
+The initial transaction slice creates only `STANDARD` records. The model includes a role field so later Refund and Savings Interest work can be represented distinctly; their required links, source details and allocation details will be added only with those slices.
 
 ## 5. Proposed operation flow
 
@@ -66,7 +89,7 @@ Editing preserves the ID. Deletion removes the record from the active transactio
 
 1. Receive a transaction request from the application layer.
 2. Validate required fields, amount, date, type, category and any role-specific rules.
-3. Obtain the next ID without reusing a previously allocated ID.
+3. Request the next `TXN` ID from the shared ID counter service; the sequence must never reuse a previously allocated ID.
 4. Prepare the new transaction and the updated transaction/counter persistence state.
 5. Persist the operation using the approved all-or-nothing write procedure.
 6. Only after persistence succeeds, expose the new transaction as saved and notify the owning feature logic that the source record changed.
@@ -90,13 +113,13 @@ If validation or persistence fails, do not report success or leave a partial tra
 
 ## 6. Proposed persistence boundary
 
-The candidate files are `transactions.txt` for Feature 1 transaction records and the project-wide `id_counters.txt` for the next transaction ID. These names are proposals and must be checked against the current shared file inventory before implementation.
+The candidate files are `transactions.txt` for Feature 1 transaction records, `categories.txt` for custom category records, and the project-wide `id_counters.txt` for next-ID counters. The project should use one shared ID counter service with separate per-prefix sequences for `TXN`, `INC-CAT` and `EXP-CAT`; feature code should not edit `id_counters.txt` directly. The transaction and category file names are proposals and must be checked against the current shared file inventory before implementation.
 
 Each TXT file should follow the project header convention and identify its format, schema version and entity type. Transaction rows should be UTF-8, one record per line, pipe-delimited, and escaped according to the approved serialization convention. Loading must validate the header, supported schema version, field count, enums, IDs, dates, amounts and category references before making records available.
 
 On startup, valid records are loaded into arrays with separate counters. If a file is missing or invalid, use the approved backup/recovery process; preserve corrupted files, report failure, and ask before creating a new empty file. Do not silently interpret missing data as zero or as an empty valid history.
 
-The exact header, field order, escaping/null markers, backup naming and recovery mechanism are not established by this proposal. They must be agreed with the owners of the shared ID-counter file and any persistence services before code relies on them.
+For the local Feature 1 draft, Amzar approved UTF-8 text, a header with file/schema/entity identity, pipe-delimited records, escaped special characters, and a distinct null marker (2026-12-02). Khairul may align this provisional format with shared conventions during integration. The exact header, field order, escaping/null markers and backup naming are not established by this proposal. Amzar approved a journal-and-backup approach for Feature 1 operations that update both transaction data and the shared ID counter (2026-12-02), subject to Khairul's review of the shared counter boundary. Candidate recovery flow: write staged files, preserve backups, record a prepared operation in a journal, replace the target files, mark the operation committed, and clean up. On restart, an incomplete prepared operation restores the backups before data is loaded. The exact journal schema and recovery steps must be agreed with the owners of the shared ID-counter file and persistence service before code relies on them.
 
 ## 7. Validation responsibilities
 
@@ -118,11 +141,11 @@ Frontend checks may improve usability but do not replace backend validation.
 
 The functional rules do not settle these implementation details. Keep them open until approved:
 
-1. **Array capacity:** initial capacity and growth policy, while retaining plain arrays and an accurate separate count.
-2. **Category reference design:** category IDs, storage ownership, standard-category seeding, and how category archives remain resolvable for historical transactions.
-3. **Shared ID counter contract:** exact `id_counters.txt` schema and coordination so all feature owners safely update the shared file.
-4. **Atomic persistence:** the concrete all-or-nothing procedure for updating `transactions.txt` together with `id_counters.txt`, including interruption/recovery behaviour.
-5. **Transaction roles:** exact stored representation and record links for Refund and Savings Interest, in coordination with their feature designs.
+1. **Array capacity — RESOLVED:** Amzar approved a plain `Transaction[]` starting with 100 slots and doubling when full, with a separate integer count (2026-12-02).
+2. **Category reference design — PARTIALLY RESOLVED:** Amzar approved separate Income and Expense arrays with separate counts, stable category IDs, standard/custom and active/archive status, transaction references by category ID, fixed IDs for built-in categories, separate `INC-CAT-0001` and `EXP-CAT-0001` sequences for custom categories, and one `categories.txt` file with an explicit type field (2026-12-02). The descriptive fixed-ID format is resolved; the shared counter-file schema and category row/header schema remain open.
+3. **Shared ID counter contract — PARTIALLY RESOLVED:** Amzar approved a shared ID counter service with separate `TXN`, `INC-CAT` and `EXP-CAT` sequences; Feature 1 code requests IDs and does not edit `id_counters.txt` directly (2026-12-02). Khairul must coordinate the cross-feature service contract. The exact file schema and update protocol remain open.
+4. **Atomic persistence — PARTIALLY RESOLVED:** Amzar approved a journal-and-backup approach for updating `transactions.txt` with `id_counters.txt` (2026-12-02), pending Khairul's review of the shared counter boundary. Exact staged-write steps, journal schema, recovery rules and backup naming remain open.
+5. **Transaction roles — PARTIALLY RESOLVED:** The base transaction has an explicit role; the initial slice creates `STANDARD` transactions only. Refund and Savings Interest role values and their required references remain for their later feature slices.
 6. **Change notifications:** the approved Feature 1 interface/event shape for dependent recalculation, with Feature 2 and Feature 3 owners.
 7. **File names and serialization details:** confirm the project-wide inventory, header format, escaping rules and null marker before writing files.
 

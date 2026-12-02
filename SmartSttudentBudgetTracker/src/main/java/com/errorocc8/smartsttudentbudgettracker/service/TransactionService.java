@@ -1,0 +1,170 @@
+package com.errorocc8.smartsttudentbudgettracker.service;
+
+import com.errorocc8.smartsttudentbudgettracker.model.Category;
+import com.errorocc8.smartsttudentbudgettracker.model.PaymentMethod;
+import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
+import com.errorocc8.smartsttudentbudgettracker.model.TransactionType;
+import com.errorocc8.smartsttudentbudgettracker.store.CategoryStore;
+import com.errorocc8.smartsttudentbudgettracker.store.TransactionStore;
+import com.errorocc8.smartsttudentbudgettracker.store.TransactionFileStore;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+/** Coordinates the initial in-memory ordinary Income/Expense use cases. */
+public final class TransactionService {
+    private final TransactionStore transactionStore;
+    private final CategoryStore categoryStore;
+    private final Supplier<String> transactionIdSupplier;
+    private final TransactionFileStore fileStore;
+    private final AccountBookService accountBookService;
+    private boolean ready;
+
+    /** ID allocation and opening-balance calculation are injected integration boundaries. */
+    public TransactionService(TransactionStore transactionStore, CategoryStore categoryStore,
+            Supplier<String> transactionIdSupplier, TransactionFileStore fileStore,
+            AccountBookService accountBookService) {
+        this.transactionStore = Objects.requireNonNull(transactionStore);
+        this.categoryStore = Objects.requireNonNull(categoryStore);
+        this.transactionIdSupplier = Objects.requireNonNull(transactionIdSupplier);
+        this.fileStore = Objects.requireNonNull(fileStore);
+        this.accountBookService = Objects.requireNonNull(accountBookService);
+        this.ready = false;
+    }
+
+    /** Loads existing records; a missing file is reported and never silently initialized. */
+    public void loadExisting(LocalDate today) throws IOException {
+        requirePersistence();
+        Transaction[] loaded = fileStore.load();
+        for (Transaction transaction : loaded) {
+            Category category = categoryStore.findById(transaction.getCategoryId());
+            try {
+                TransactionValidator.validateEdit(transaction, transaction, category, today);
+            } catch (RuntimeException ex) {
+                throw new IOException("Stored transaction is invalid: " + transaction.getId(), ex);
+            }
+        }
+        try {
+            accountBookService.validateNonNegativeBalances(loaded);
+        } catch (RuntimeException ex) {
+            throw new IOException("Stored transactions violate Available Balance rules.", ex);
+        }
+        transactionStore.replaceAll(loaded);
+        ready = true;
+    }
+
+    /** Creates a new empty history only after explicit confirmation. */
+    public void initializeEmpty(boolean userConfirmed) throws IOException {
+        requirePersistence();
+        if (!userConfirmed) throw new IllegalStateException("Creating a new transaction file requires confirmation.");
+        if (fileStore.exists()) throw new IllegalStateException("Transaction file already exists; load it instead.");
+        transactionStore.replaceAll(new Transaction[0]);
+        fileStore.save(transactionStore.getAll());
+        ready = true;
+    }
+
+    public Transaction[] getAll() {
+        requireReady();
+        return transactionStore.getAll();
+    }
+
+    public Transaction findById(String id) {
+        requireReady();
+        return transactionStore.findById(id);
+    }
+
+    public Transaction add(
+            LocalDate date,
+            String description,
+            BigDecimal amount,
+            TransactionType type,
+            String categoryId,
+            PaymentMethod paymentMethod,
+            String notes,
+            LocalDate today) {
+        requireReady();
+        Transaction candidate = new Transaction("TXN-0000", date, description, amount, type,
+                categoryId, paymentMethod, notes);
+        Category category = categoryStore.findById(categoryId);
+        TransactionValidator.validateNew(candidate, category, today);
+        Transaction[] current = transactionStore.getAll();
+        Transaction[] proposed = java.util.Arrays.copyOf(current, current.length + 1);
+        proposed[current.length] = candidate;
+        accountBookService.validateNonNegativeBalances(proposed);
+        String id = Objects.requireNonNull(transactionIdSupplier.get(), "ID supplier returned no ID.");
+        Transaction transaction = new Transaction(
+                id, date, description, amount, type, categoryId, paymentMethod, notes);
+        TransactionValidator.validateNew(transaction, category, today);
+        transactionStore.add(transaction);
+        persistOrRollback(() -> transactionStore.removeById(id));
+        return transaction;
+    }
+
+    public Transaction edit(
+            String id,
+            LocalDate date,
+            String description,
+            BigDecimal amount,
+            TransactionType type,
+            String categoryId,
+            PaymentMethod paymentMethod,
+            String notes,
+            LocalDate today) {
+        requireReady();
+        Transaction existing = transactionStore.findById(id);
+        if (existing == null) {
+            throw new IllegalArgumentException("Transaction was not found.");
+        }
+        Transaction replacement = new Transaction(
+                id, date, description, amount, type, categoryId, paymentMethod, notes);
+        Category category = categoryStore.findById(categoryId);
+        TransactionValidator.validateEdit(existing, replacement, category, today);
+        transactionStore.replace(id, replacement);
+        validateBalancesOrRollback(() -> transactionStore.replace(id, existing));
+        persistOrRollback(() -> transactionStore.replace(id, existing));
+        return replacement;
+    }
+
+    /** The caller must pass true only after receiving explicit user confirmation. */
+    public boolean delete(String id, boolean userConfirmed) {
+        requireReady();
+        if (!userConfirmed) {
+            throw new IllegalStateException("Transaction deletion requires user confirmation.");
+        }
+        Transaction existing = transactionStore.findById(id);
+        if (existing == null) return false;
+        Transaction[] before = transactionStore.getAll();
+        transactionStore.removeById(id);
+        validateBalancesOrRollback(() -> transactionStore.replaceAll(before));
+        persistOrRollback(() -> transactionStore.replaceAll(before));
+        return true;
+    }
+
+    private void persistOrRollback(Runnable rollback) {
+        try {
+            fileStore.save(transactionStore.getAll());
+        } catch (IOException ex) {
+            rollback.run();
+            throw new IllegalStateException("Transaction could not be saved.", ex);
+        }
+    }
+
+    private void validateBalancesOrRollback(Runnable rollback) {
+        try {
+            accountBookService.validateNonNegativeBalances(transactionStore.getAll());
+        } catch (RuntimeException ex) {
+            rollback.run();
+            throw ex;
+        }
+    }
+
+    private void requirePersistence() {
+        // The constructor requires a file store.
+    }
+
+    private void requireReady() {
+        if (!ready) throw new IllegalStateException("Load existing data or confirm a new empty history first.");
+    }
+}
