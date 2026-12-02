@@ -4,12 +4,12 @@
 |---|---|
 | Project | Smart Student Budget Tracker |
 | Owner | Amzar — Feature 1 |
-| Status | DRAFT — requires review before implementation |
+| Status | APPROVED by Amzar for Phase A only; later phases remain deferred |
 | Scope | Savings buckets, custom targets, internal transfers and persistence |
 
 ## 1. Purpose
 
-This draft proposes a design for Feature 1 Savings Management. It is not an approved implementation contract. The functional rules come from `docs/specifications/FEATURE_1_FINANCIAL_TRACKER.md`, Sections 7 and 9–12.
+This document records the approved Phase A design for Feature 1 Savings Management. The functional rules come from `docs/specifications/FEATURE_1_FINANCIAL_TRACKER.md`, Sections 7 and 9–12. Later phases remain deferred as described below.
 
 ## 2. Requirements this design must preserve
 
@@ -28,8 +28,8 @@ This draft proposes a design for Feature 1 Savings Management. It is not an appr
 
 - `SavingsService` owns validation and business rules.
 - A fixed Emergency Savings bucket and a fixed Unallocated Savings bucket are initialized from the opening allocation.
-- Custom target definitions are stored in a `SavingsTarget[]` with a separate target count. Each record has a stable ID, name, target amount and active/deleted status.
-- Savings movements are held in a `SavingsMovement[]` with a separate movement count. A movement records date, type, source, destination, amount and any required reason or note.
+- Custom target definitions are stored in a `SavingsTarget[]` with a separate target count. Each record has a stable ID, name and positive target amount.
+- Savings movements are held in a `SavingsMovement[]` with a separate movement count. Phase A records date, type, source, destination and positive amount for supported internal transfers.
 - Current bucket balances are derived from the opening allocation plus valid movements. This keeps internal transfers auditable and allows monthly deposits, withdrawals and interest to be calculated from actual events.
 - A single `savings.txt` store contains the target records and movement history in versioned, escaped, pipe-delimited UTF-8 rows. The store writes a complete replacement through a temporary file before replacing the previous file.
 - The savings module receives IDs through an injected allocator. The concrete prefix and shared `id_counters.txt` contract remain open until Khairul reviews `SHARED_ID_COUNTER_CONTRACT_DRAFT.md`.
@@ -38,8 +38,8 @@ This draft proposes a design for Feature 1 Savings Management. It is not an appr
 
 **Phase A — Savings-owned operations**
 
-- Load the opening savings allocation and the savings file.
-- Create and edit custom target details.
+- Load the opening savings allocation and the savings file, or create the initial savings file after explicit confirmation.
+- Create custom targets and change their goal amount. Phase A does not rename or delete targets.
 - Transfer amounts between savings-owned buckets, including Unallocated Savings and Custom Saving Targets.
 - Validate that a transfer has a positive amount, does not exceed its source balance, and conserves Total Actual Savings.
 - Save all affected savings rows as one atomic file replacement; restore the in-memory state if saving fails.
@@ -79,19 +79,19 @@ These operations depend on the same multi-file transaction design and on Refund/
 
 Use Option A for savings-owned data. Treat the opening allocation as the initial balance source, and use saved movements as the source for subsequent changes. Keep Available Balance transfers, recurring execution and Savings Interest out of the first implementation phase until their cross-file persistence contracts are approved.
 
-## 6. Decisions still needed before implementation
+## 6. Deferred decisions for later phases
 
-1. Khairul reviews the shared ID allocator contract and confirms the Savings Target ID prefix.
-2. The affected backend owners agree on the all-or-nothing write/recovery mechanism for Savings and Available Balance updates.
+1. Khairul reviews the shared ID allocator contract and confirms the Savings Target ID prefix before connecting the concrete allocator. Phase A uses an injected ID supplier and does not define that shared schema.
+2. The affected backend owners agree on the all-or-nothing write/recovery mechanism for Savings and Available Balance updates before Phase B.
 3. Confirm that a confirmed Custom Target or Emergency Savings withdrawal transfers the withdrawn amount to Available Balance; Section 11.2 suggests this, but the withdrawal sections do not state the destination directly.
-4. Confirm the allowed changes to a target's name and the behavior for inactive/deleted targets in historical movement rows.
-5. Confirm which months count as eligible when calculating the Emergency Savings target and consecutive shortfall.
+4. Confirm allowed target-name edits and deletion behavior before implementing rename/deletion. Phase A does not rename or delete targets.
+5. Confirm which months count as eligible when calculating the Emergency Savings target and consecutive shortfall before Phase C.
 
-Until these decisions are resolved, the agent may implement only independent savings-owned operations that do not depend on the missing contracts, after this design is approved.
+Phase A is approved for implementation. Its operations are limited to savings-owned state and internal savings transfers. The deferred decisions above block only the later phases that depend on them.
 
 ## 7. Review checklist
 
-- [ ] Amzar approves or requests changes to this design.
+- [x] Amzar approves Phase A design scope.
 - [ ] Khairul reviews the shared ID and multi-file transaction boundaries.
-- [ ] The remaining decisions in Section 6 are resolved or explicitly deferred.
-- [ ] Document status is updated only after the appropriate human review.
+- [x] Decisions outside Phase A are explicitly deferred.
+- [x] Document status reflects Amzar's Phase A approval.
