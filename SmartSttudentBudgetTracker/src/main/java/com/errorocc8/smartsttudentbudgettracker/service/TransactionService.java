@@ -117,13 +117,27 @@ public final class TransactionService {
         if (existing == null) {
             throw new IllegalArgumentException("Transaction was not found.");
         }
+        if (existing.getRole() != com.errorocc8.smartsttudentbudgettracker.model.TransactionRole.STANDARD)
+            throw new IllegalArgumentException("Special transactions must use their dedicated service.");
         Transaction replacement = new Transaction(
                 id, date, description, amount, type, categoryId, paymentMethod, notes);
+        BigDecimal linkedRefunds = totalRefunds(id);
+        if (existing.getType() == TransactionType.EXPENSE && linkedRefunds.compareTo(replacement.getAmount()) > 0)
+            throw new IllegalArgumentException("Expense cannot be reduced below its linked refunds.");
         Category category = categoryStore.findById(categoryId);
         TransactionValidator.validateEdit(existing, replacement, category, today);
+        Transaction[] before = transactionStore.getAll();
         transactionStore.replace(id, replacement);
-        validateBalancesOrRollback(() -> transactionStore.replace(id, existing));
-        persistOrRollback(() -> transactionStore.replace(id, existing));
+        if (existing.getType() == TransactionType.EXPENSE && !existing.getCategoryId().equals(categoryId)) {
+            Transaction[] records = transactionStore.getAll();
+            for (Transaction record : records) if (record.getRole() == com.errorocc8.smartsttudentbudgettracker.model.TransactionRole.REFUND
+                    && id.equals(record.getRelatedTransactionId()))
+                transactionStore.replace(record.getId(), new Transaction(record.getId(), record.getDate(), record.getDescription(),
+                        record.getAmount(), record.getType(), categoryId, record.getPaymentMethod(), record.getNotes(),
+                        record.getRole(), id));
+        }
+        validateBalancesOrRollback(() -> transactionStore.replaceAll(before));
+        persistOrRollback(() -> transactionStore.replaceAll(before));
         return replacement;
     }
 
@@ -135,6 +149,9 @@ public final class TransactionService {
         }
         Transaction existing = transactionStore.findById(id);
         if (existing == null) return false;
+        if (existing.getRole() != com.errorocc8.smartsttudentbudgettracker.model.TransactionRole.STANDARD)
+            throw new IllegalArgumentException("Special transactions must use their dedicated service.");
+        if (totalRefunds(id).signum() > 0) throw new IllegalStateException("Expense with linked refunds cannot be deleted.");
         Transaction[] before = transactionStore.getAll();
         transactionStore.removeById(id);
         validateBalancesOrRollback(() -> transactionStore.replaceAll(before));
@@ -166,5 +183,13 @@ public final class TransactionService {
 
     private void requireReady() {
         if (!ready) throw new IllegalStateException("Load existing data or confirm a new empty history first.");
+    }
+
+    private BigDecimal totalRefunds(String expenseId) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (Transaction tx : transactionStore.getAll())
+            if (tx.getRole() == com.errorocc8.smartsttudentbudgettracker.model.TransactionRole.REFUND
+                    && expenseId.equals(tx.getRelatedTransactionId())) total = total.add(tx.getAmount());
+        return total;
     }
 }

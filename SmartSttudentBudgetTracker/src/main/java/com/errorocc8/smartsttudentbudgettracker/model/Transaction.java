@@ -16,6 +16,7 @@ public final class Transaction {
     private final PaymentMethod paymentMethod;
     private final String notes;
     private final TransactionRole role;
+    private final String relatedTransactionId;
 
     public Transaction(
             String id,
@@ -26,6 +27,11 @@ public final class Transaction {
             String categoryId,
             PaymentMethod paymentMethod,
             String notes) {
+        this(id, date, description, amount, type, categoryId, paymentMethod, notes, TransactionRole.STANDARD, null);
+    }
+
+    public Transaction(String id, LocalDate date, String description, BigDecimal amount, TransactionType type,
+            String categoryId, PaymentMethod paymentMethod, String notes, TransactionRole role, String relatedTransactionId) {
         if (id == null || !id.matches("TXN-\\d{4,}")) {
             throw new IllegalArgumentException("Transaction ID must use the TXN-0001 format.");
         }
@@ -48,7 +54,12 @@ public final class Transaction {
         this.categoryId = categoryId;
         this.paymentMethod = paymentMethod;
         this.notes = notes;
-        this.role = TransactionRole.STANDARD;
+        this.role = Objects.requireNonNull(role, "Transaction role is required.");
+        if (role == TransactionRole.REFUND && (type != TransactionType.INCOME || relatedTransactionId == null || relatedTransactionId.isBlank()))
+            throw new IllegalArgumentException("A Refund must be Income linked to an Expense.");
+        if (role == TransactionRole.STANDARD && relatedTransactionId != null)
+            throw new IllegalArgumentException("Standard transactions cannot have a related transaction.");
+        this.relatedTransactionId = relatedTransactionId;
     }
 
     public String getId() {
@@ -86,4 +97,6 @@ public final class Transaction {
     public TransactionRole getRole() {
         return role;
     }
+
+    public String getRelatedTransactionId() { return relatedTransactionId; }
 }

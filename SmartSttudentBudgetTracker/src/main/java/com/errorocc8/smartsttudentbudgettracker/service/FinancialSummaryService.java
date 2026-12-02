@@ -26,18 +26,20 @@ public final class FinancialSummaryService {
         OpeningBalance opening = accountBook.getOpeningBalance();
         BigDecimal income = BigDecimal.ZERO.setScale(2);
         BigDecimal expenses = BigDecimal.ZERO.setScale(2);
+        BigDecimal refunds = BigDecimal.ZERO.setScale(2);
         for (Transaction transaction : transactions) {
             if (transaction == null) throw new IllegalArgumentException("Transactions cannot contain null.");
-            if (transaction.getRole() != TransactionRole.STANDARD)
-                throw new IllegalArgumentException("Special transaction roles are not supported in this summary slice.");
+            if (transaction.getRole() == TransactionRole.SAVINGS_INTEREST)
+                throw new IllegalArgumentException("Savings Interest is not yet supported in this summary slice.");
             if (transaction.getDate().isBefore(opening.getStartDate())
                     || !YearMonth.from(transaction.getDate()).equals(period)) continue;
-            if (transaction.getType() == TransactionType.INCOME) income = income.add(transaction.getAmount());
+            if (transaction.getRole() == TransactionRole.REFUND) refunds = refunds.add(transaction.getAmount());
+            else if (transaction.getType() == TransactionType.INCOME) income = income.add(transaction.getAmount());
             else expenses = expenses.add(transaction.getAmount());
         }
-        BigDecimal netExpenses = expenses;
-        BigDecimal netCashFlow = income.subtract(expenses);
-        return new FinancialSummary(period, income, expenses, netExpenses, netCashFlow,
+        BigDecimal netExpenses = expenses.subtract(refunds).max(BigDecimal.ZERO.setScale(2));
+        BigDecimal netCashFlow = income.add(refunds).subtract(expenses);
+        return new FinancialSummary(period, income, expenses, refunds, netExpenses, netCashFlow,
                 accountBook.currentAvailableBalance(transactions), savings.getTotalActualSavings());
     }
 }

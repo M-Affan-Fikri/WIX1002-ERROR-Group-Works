@@ -15,7 +15,8 @@ import java.util.Arrays;
 
 /** Provisional UTF-8 TXT persistence for Feature 1 transactions. */
 public final class TransactionFileStore {
-    private static final String HEADER = "PENNY_WISE|1|TRANSACTIONS";
+    private static final String HEADER = "PENNY_WISE|2|TRANSACTIONS";
+    private static final String LEGACY_HEADER = "PENNY_WISE|1|TRANSACTIONS";
     private final Path file;
 
     public TransactionFileStore(Path file) {
@@ -31,7 +32,7 @@ public final class TransactionFileStore {
             throw new IOException("Transaction file is missing: " + file);
         }
         String[] lines = Files.readString(file, StandardCharsets.UTF_8).split("\\R", -1);
-        if (lines.length == 0 || !HEADER.equals(lines[0])) {
+        if (lines.length == 0 || (!HEADER.equals(lines[0]) && !LEGACY_HEADER.equals(lines[0]))) {
             throw new IOException("Transaction file header or schema version is invalid.");
         }
         Transaction[] result = new Transaction[100];
@@ -40,14 +41,16 @@ public final class TransactionFileStore {
             String line = lines[lineNumber];
             if (line.isEmpty()) continue;
             String[] fields = splitEscaped(line);
-            if (fields.length != 9) throw new IOException("Invalid transaction field count at line " + (lineNumber + 1));
+            if ((LEGACY_HEADER.equals(lines[0]) && fields.length != 9)
+                    || (HEADER.equals(lines[0]) && fields.length != 10))
+                throw new IOException("Invalid transaction field count at line " + (lineNumber + 1));
             try {
                 PaymentMethod method = fields[6].equals("\\N") ? null : PaymentMethod.valueOf(fields[6]);
                 String notes = fields[7].equals("\\N") ? null : fields[7];
+                TransactionRole role = TransactionRole.valueOf(fields[8]);
+                String relatedId = fields.length == 10 && !fields[9].equals("\\N") ? fields[9] : null;
                 Transaction transaction = new Transaction(fields[0], LocalDate.parse(fields[1]), fields[2],
-                        new BigDecimal(fields[3]), TransactionType.valueOf(fields[4]), fields[5], method, notes);
-                if (TransactionRole.valueOf(fields[8]) != TransactionRole.STANDARD)
-                    throw new IllegalArgumentException("Unsupported transaction role.");
+                        new BigDecimal(fields[3]), TransactionType.valueOf(fields[4]), fields[5], method, notes, role, relatedId);
                 if (count == result.length) result = Arrays.copyOf(result, result.length * 2);
                 result[count++] = transaction;
             } catch (RuntimeException ex) {
@@ -66,7 +69,8 @@ public final class TransactionFileStore {
             lines[i + 1] = escapeField(t.getId()) + "|" + escapeField(t.getDate().toString()) + "|" + escapeField(t.getDescription())
                     + "|" + escapeField(t.getAmount().toPlainString()) + "|" + escapeField(t.getType().name())
                     + "|" + escapeField(t.getCategoryId()) + "|" + (t.getPaymentMethod() == null ? "\\N" : escapeField(t.getPaymentMethod().name()))
-                    + "|" + (t.getNotes() == null ? "\\N" : escapeField(t.getNotes())) + "|" + escapeField(t.getRole().name());
+                    + "|" + (t.getNotes() == null ? "\\N" : escapeField(t.getNotes())) + "|" + escapeField(t.getRole().name())
+                    + "|" + (t.getRelatedTransactionId() == null ? "\\N" : escapeField(t.getRelatedTransactionId()));
         }
         Path parent = file.toAbsolutePath().getParent();
         Files.createDirectories(parent);

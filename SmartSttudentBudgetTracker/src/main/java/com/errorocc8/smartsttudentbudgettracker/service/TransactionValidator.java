@@ -46,15 +46,19 @@ public final class TransactionValidator {
         if (transaction.getDate().isAfter(today)) {
             throw new IllegalArgumentException("Future-dated transactions are not allowed.");
         }
-        if (transaction.getType() != category.getTransactionType()) {
+        if (transaction.getRole() == TransactionRole.REFUND) {
+            if (transaction.getType() != TransactionType.INCOME || transaction.getRelatedTransactionId() == null
+                    || category.getTransactionType() != TransactionType.EXPENSE)
+                throw new IllegalArgumentException("Refund must be Income linked to an Expense category.");
+        } else if (transaction.getType() != category.getTransactionType()) {
             throw new IllegalArgumentException("Category type must match the transaction type.");
         }
     }
 
     private static void validateSupportedStandardFlow(Transaction transaction, Category category) {
-        if (transaction.getRole() != TransactionRole.STANDARD) {
-            throw new IllegalArgumentException("Only standard transactions are supported in this transaction slice.");
-        }
+        if (transaction.getRole() == TransactionRole.REFUND) return;
+        if (transaction.getRole() != TransactionRole.STANDARD)
+            throw new IllegalArgumentException("This transaction role requires a dedicated flow.");
         if (transaction.getType() == TransactionType.INCOME
                 && SAVINGS_INTEREST_CATEGORY_ID.equals(category.getId())) {
             throw new IllegalArgumentException("Savings Interest requires its dedicated transaction flow.");
