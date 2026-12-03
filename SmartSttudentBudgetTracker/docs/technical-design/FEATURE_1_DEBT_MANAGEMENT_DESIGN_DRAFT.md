@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Amzar — Feature 1 |
 | Status | Approved by Amzar for Debt Account foundation; integration decisions remain open |
-| Scope | Debt Accounts, Monthly Commitments, payment-allocation links, account history, and BNPL instalments |
+| Scope | Debt Accounts, Monthly Commitments, payment-allocation links, account history, BNPL instalments, and instalment-level payment references |
 
 ## 1. Purpose
 
@@ -73,6 +73,8 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 - Records are saved in a separate versioned `paylater_installments.txt` file.
 - Creating and changing outstanding values requires explicit confirmation. Payment allocations do not automatically update instalments.
 - Reload verifies that every instalment refers to an existing PayLater/BNPL account.
+- Payment allocations may optionally reference a specific instalment. The instalment must belong to the same debt account; total allocations may not exceed either the source Expense or the instalment's original amount.
+- Instalment-level allocation remains payment evidence only; it does not automatically change the explicitly verified outstanding amount.
 
 ## 4. Options considered
 
@@ -107,6 +109,7 @@ Implement Option A, the separately stored Monthly Commitment slice, and the paym
 - [x] Amzar approves allocations linked by existing Expense transaction ID.
 - [x] Amzar approves immutable account history stored with current account records.
 - [x] Amzar approves explicit BNPL instalment balances that payment records do not change automatically.
+- [x] Amzar approves optional instalment links on payment allocations with transaction and instalment amount limits.
 - [ ] Khairul reviews the shared ID boundary before concrete ID integration.
 - [ ] Category-specific required fields and closure rules are confirmed or explicitly deferred.
 - [ ] Payment allocation remains out of scope until the transaction-link contract is agreed.
