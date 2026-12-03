@@ -24,7 +24,7 @@ class DebtPaymentAllocationServiceTest {
     @Test void optionalInstallmentLinkMustMatchAccountAndCannotExceedInstallmentAmount() throws Exception {
         var txns=new TransactionStore();var expense=new Transaction("TXN-0010",LocalDate.of(2026,12,3),"Installment payment",new BigDecimal("20"),TransactionType.EXPENSE,"STD-EXPENSE-OTHER",null,null);txns.add(expense);
         var accounts=new DebtAccountStore();var debt=new DebtAccount("BNPL-1",DebtCategory.PAYLATER_BNPL,"Provider",null,DebtAccountStatus.OPEN,null,null,null,LocalDate.of(2026,12,1),LocalDate.of(2026,12,1));accounts.add(debt);
-        var installments=new PayLaterInstallmentStore();installments.add(new PayLaterInstallment("I1",debt.id(),new BigDecimal("10"),LocalDate.of(2026,12,20),new BigDecimal("10"),"verified"));
+        var installments=new PayLaterInstallmentStore();installments.add(new PayLaterInstallment("I1",debt.id(),new BigDecimal("10"),LocalDate.of(2026,12,20),new BigDecimal("10"),LocalDate.of(2026,12,3),"verified"));
         var file=new DebtPaymentAllocationFileStore(directory.resolve("linked-allocations.txt"));var store=new DebtPaymentAllocationStore();var n=new AtomicInteger();var service=new DebtPaymentAllocationService(store,file,accounts,txns,installments,()->"L"+n.incrementAndGet());service.initializeEmpty(true);
         service.add(expense.getId(),debt.id(),"I1",new BigDecimal("7"));
         assertThrows(IllegalArgumentException.class,()->service.add(expense.getId(),debt.id(),"I1",new BigDecimal("4")));

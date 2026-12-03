@@ -7,7 +7,7 @@ import java.util.Objects;
 
 /** Explicitly verified BNPL installment; payment events do not change its balance automatically. */
 public record PayLaterInstallment(String id,String debtAccountId,BigDecimal amount,LocalDate dueDate,
-        BigDecimal outstandingAmount,String verificationNote) {
+        BigDecimal outstandingAmount,LocalDate outstandingVerifiedAsOf,String verificationNote) {
     public PayLaterInstallment {
         if(id==null||id.isBlank()||debtAccountId==null||debtAccountId.isBlank())throw new IllegalArgumentException("Installment and debt account IDs are required.");
         amount=money(amount,"Installment amount");outstandingAmount=money(outstandingAmount,"Outstanding installment amount");
@@ -16,5 +16,6 @@ public record PayLaterInstallment(String id,String debtAccountId,BigDecimal amou
         Objects.requireNonNull(dueDate,"Installment due date is required.");
         if(verificationNote==null||verificationNote.isBlank())throw new IllegalArgumentException("Verification note is required.");
     }
+    public PayLaterInstallment(String id,String debtAccountId,BigDecimal amount,LocalDate dueDate,BigDecimal outstandingAmount,String verificationNote){this(id,debtAccountId,amount,dueDate,outstandingAmount,null,verificationNote);}
     private static BigDecimal money(BigDecimal v,String label){BigDecimal n=Objects.requireNonNull(v,label+" is required.").setScale(2,RoundingMode.HALF_UP);if(n.signum()<0)throw new IllegalArgumentException(label+" cannot be negative.");return n;}
 }

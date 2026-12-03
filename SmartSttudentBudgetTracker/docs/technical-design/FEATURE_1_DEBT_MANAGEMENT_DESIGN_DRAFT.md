@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Amzar — Feature 1 |
 | Status | Approved by Amzar for Debt Account foundation; integration decisions remain open |
-| Scope | Debt Accounts, Monthly Commitments, payment-allocation links, account history, BNPL instalments, and instalment-level payment references |
+| Scope | Debt Accounts, Monthly Commitments, payment-allocation links, account history, BNPL instalments, instalment-level payment references, and evidence-gated arrears assessment |
 
 ## 1. Purpose
 
@@ -75,6 +75,8 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 - Reload verifies that every instalment refers to an existing PayLater/BNPL account.
 - Payment allocations may optionally reference a specific instalment. The instalment must belong to the same debt account; total allocations may not exceed either the source Expense or the instalment's original amount.
 - Instalment-level allocation remains payment evidence only; it does not automatically change the explicitly verified outstanding amount.
+- Arrears assessment is initially limited to BNPL instalments. It returns INSUFFICIENT_EVIDENCE unless outstanding value was verified on the assessment date and the user confirms payment records are complete through that date. A positive verified balance after the due date is ARREARS; otherwise the result is NO_ARREARS.
+- Version 2 stores the verification date; version 1 records load without one and therefore cannot produce a positive arrears finding until reverified.
 
 ## 4. Options considered
 
@@ -110,6 +112,7 @@ Implement Option A, the separately stored Monthly Commitment slice, and the paym
 - [x] Amzar approves immutable account history stored with current account records.
 - [x] Amzar approves explicit BNPL instalment balances that payment records do not change automatically.
 - [x] Amzar approves optional instalment links on payment allocations with transaction and instalment amount limits.
+- [x] Amzar approves evidence-gated arrears assessment for BNPL instalments.
 - [ ] Khairul reviews the shared ID boundary before concrete ID integration.
 - [ ] Category-specific required fields and closure rules are confirmed or explicitly deferred.
 - [ ] Payment allocation remains out of scope until the transaction-link contract is agreed.
