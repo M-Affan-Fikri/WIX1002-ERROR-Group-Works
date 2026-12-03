@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Amzar — Feature 1 |
 | Status | Approved by Amzar for Debt Account foundation; integration decisions remain open |
-| Scope | Debt Accounts, Monthly Commitments, payment-allocation links, and account history |
+| Scope | Debt Accounts, Monthly Commitments, payment-allocation links, account history, and BNPL instalments |
 
 ## 1. Purpose
 
@@ -66,6 +66,14 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 - Current account rows and history rows share `debts.txt`, so state and history are replaced atomically together.
 - Version 2 reads version 1 account-only files and writes version 2 mixed rows after the next successful update.
 
+### 3.6 PayLater/BNPL instalments
+
+- Each instalment is a separate record linked to a `PAYLATER_BNPL` debt account, with positive instalment amount, required due date, verified outstanding amount, and verification note.
+- Outstanding amount must be between zero and the original instalment amount.
+- Records are saved in a separate versioned `paylater_installments.txt` file.
+- Creating and changing outstanding values requires explicit confirmation. Payment allocations do not automatically update instalments.
+- Reload verifies that every instalment refers to an existing PayLater/BNPL account.
+
 ## 4. Options considered
 
 ### Option A — Start with Debt Account records only (recommended)
@@ -98,6 +106,7 @@ Implement Option A, the separately stored Monthly Commitment slice, and the paym
 - [x] Amzar approves separate Monthly Commitment records with optional due dates.
 - [x] Amzar approves allocations linked by existing Expense transaction ID.
 - [x] Amzar approves immutable account history stored with current account records.
+- [x] Amzar approves explicit BNPL instalment balances that payment records do not change automatically.
 - [ ] Khairul reviews the shared ID boundary before concrete ID integration.
 - [ ] Category-specific required fields and closure rules are confirmed or explicitly deferred.
 - [ ] Payment allocation remains out of scope until the transaction-link contract is agreed.
