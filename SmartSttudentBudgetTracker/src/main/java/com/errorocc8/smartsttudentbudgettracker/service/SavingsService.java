@@ -79,7 +79,8 @@ public final class SavingsService {
         if (existing == null) return false;
         SavingsTarget[] beforeTargets = store.getTargets();
         SavingsMovement[] beforeMovements = store.getMovements();
-        store.replaceTarget(new SavingsTarget(existing.id(), existing.name(), newTargetAmount));
+        requireActiveTarget(targetId);
+        store.replaceTarget(new SavingsTarget(existing.id(), existing.name(), newTargetAmount, true));
         persistOrRollback(beforeTargets, beforeMovements);
         return true;
     }
@@ -87,7 +88,7 @@ public final class SavingsService {
     /** Allocates money from Unallocated Savings to a custom target. */
     public void transferUnallocatedToTarget(String targetId, BigDecimal amount, LocalDate date) throws IOException {
         requireReady();
-        requireTarget(targetId);
+        requireActiveTarget(targetId);
         BigDecimal value = positiveMoney(amount);
         refreshBalances();
         if (unallocatedBalance.compareTo(value) < 0) throw new IllegalArgumentException("Insufficient Unallocated Savings.");
@@ -98,8 +99,8 @@ public final class SavingsService {
     public void transferBetweenTargets(String sourceTargetId, String destinationTargetId,
             BigDecimal amount, LocalDate date) throws IOException {
         requireReady();
-        requireTarget(sourceTargetId);
-        requireTarget(destinationTargetId);
+        requireActiveTarget(sourceTargetId);
+        requireActiveTarget(destinationTargetId);
         if (sourceTargetId.equals(destinationTargetId)) throw new IllegalArgumentException("Source and destination targets must differ.");
         BigDecimal value = positiveMoney(amount);
         refreshBalances();
@@ -107,6 +108,43 @@ public final class SavingsService {
         if (targetBalances[sourceIndex].compareTo(value) < 0) throw new IllegalArgumentException("Insufficient savings in source target.");
         appendMovement(new SavingsMovement(date, SavingsMovementType.TARGET_TO_TARGET,
                 sourceTargetId, destinationTargetId, value));
+    }
+
+    /** Moves money from a custom target into Unallocated Savings. */
+    public void transferTargetToUnallocated(String sourceTargetId, BigDecimal amount, LocalDate date) throws IOException {
+        requireReady();
+        requireActiveTarget(sourceTargetId);
+        BigDecimal value = positiveMoney(amount);
+        refreshBalances();
+        int sourceIndex = targetIndex(sourceTargetId);
+        if (targetBalances[sourceIndex].compareTo(value) < 0) throw new IllegalArgumentException("Insufficient savings in source target.");
+        appendMovement(new SavingsMovement(date, SavingsMovementType.TARGET_TO_UNALLOCATED,
+                sourceTargetId, null, value));
+    }
+
+    /** Archives a target. Any remaining balance is moved to Unallocated Savings in the same file update. */
+    public boolean deleteTarget(String targetId, LocalDate date, boolean userConfirmed) throws IOException {
+        requireReady();
+        SavingsTarget target = store.findTarget(targetId);
+        if (target == null) return false;
+        if (!target.active()) return false;
+        if (!userConfirmed) throw new IllegalStateException("Deleting a savings target requires confirmation.");
+        refreshBalances();
+        BigDecimal balance = targetBalances[targetIndex(targetId)];
+        SavingsTarget[] beforeTargets = store.getTargets();
+        SavingsMovement[] beforeMovements = store.getMovements();
+        try {
+            if (balance.signum() > 0) store.addMovement(new SavingsMovement(date,
+                    SavingsMovementType.TARGET_TO_UNALLOCATED, targetId, null, balance));
+            store.replaceTarget(new SavingsTarget(target.id(), target.name(), target.targetAmount(), false));
+            fileStore.save(store.getTargets(), store.getMovements());
+        } catch (IOException | RuntimeException ex) {
+            store.replaceAll(beforeTargets, beforeMovements);
+            if (ex instanceof IOException io) throw io;
+            throw ex;
+        }
+        refreshBalances();
+        return true;
     }
 
     public BigDecimal getEmergencyBalance() { requireReady(); refreshBalances(); return emergencyBalance; }
@@ -184,20 +222,32 @@ public final class SavingsService {
         }
         for (SavingsMovement movement : safeMovements) {
             if (movement == null) throw new IllegalArgumentException("Movement cannot be null.");
-            int destination = indexOf(safeTargets, movement.destinationTargetId());
-            if (destination < 0) throw new IllegalArgumentException("Movement references an unknown destination target.");
             if (movement.type() == SavingsMovementType.UNALLOCATED_TO_TARGET) {
+                int destination = indexOf(safeTargets, movement.destinationTargetId());
+                if (destination < 0) throw new IllegalArgumentException("Movement references an unknown destination target.");
                 if (movement.sourceTargetId() != null) throw new IllegalArgumentException("Invalid Unallocated Savings movement source.");
                 if (unallocated.compareTo(movement.amount()) < 0) throw new IllegalArgumentException("Savings history overdraws Unallocated Savings.");
                 unallocated = unallocated.subtract(movement.amount());
-            } else {
+                values[destination] = values[destination].add(movement.amount());
+            } else if (movement.type() == SavingsMovementType.TARGET_TO_UNALLOCATED) {
                 int source = indexOf(safeTargets, movement.sourceTargetId());
-                if (source < 0 || source == destination) throw new IllegalArgumentException("Movement references an invalid source target.");
+                if (source < 0 || movement.destinationTargetId() != null) throw new IllegalArgumentException("Movement references an invalid source target.");
                 if (values[source].compareTo(movement.amount()) < 0) throw new IllegalArgumentException("Savings history overdraws a custom target.");
                 values[source] = values[source].subtract(movement.amount());
+                unallocated = unallocated.add(movement.amount());
+            } else {
+                int destination = indexOf(safeTargets, movement.destinationTargetId());
+                int source = indexOf(safeTargets, movement.sourceTargetId());
+                if (source < 0 || destination < 0 || source == destination)
+                    throw new IllegalArgumentException("Movement references an invalid source or destination target.");
+                if (values[source].compareTo(movement.amount()) < 0) throw new IllegalArgumentException("Savings history overdraws a custom target.");
+                values[source] = values[source].subtract(movement.amount());
+                values[destination] = values[destination].add(movement.amount());
             }
-            values[destination] = values[destination].add(movement.amount());
         }
+        for (int i = 0; i < safeTargets.length; i++)
+            if (!safeTargets[i].active() && values[i].signum() != 0)
+                throw new IllegalArgumentException("Archived savings targets must have no remaining balance.");
         return new Balances(emergency, unallocated, values);
     }
 
@@ -208,6 +258,10 @@ public final class SavingsService {
     }
     private int targetIndex(String id) { return indexOf(store.getTargets(), id); }
     private void requireTarget(String id) { if (store.findTarget(id) == null) throw new IllegalArgumentException("Savings target does not exist."); }
+    private void requireActiveTarget(String id) {
+        SavingsTarget target = store.findTarget(id);
+        if (target == null || !target.active()) throw new IllegalArgumentException("Active savings target does not exist.");
+    }
     private SavingsTarget requireTargetAfterReady(String id) { requireReady(); requireTarget(id); return store.findTarget(id); }
     private static BigDecimal positiveMoney(BigDecimal amount) {
         BigDecimal rounded = Objects.requireNonNull(amount, "Amount is required.").setScale(2, RoundingMode.HALF_UP);

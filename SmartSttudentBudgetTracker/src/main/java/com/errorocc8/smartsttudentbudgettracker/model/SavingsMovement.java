@@ -11,11 +11,16 @@ public record SavingsMovement(LocalDate date, SavingsMovementType type, String s
     public SavingsMovement {
         Objects.requireNonNull(date, "Movement date is required.");
         Objects.requireNonNull(type, "Movement type is required.");
-        if (destinationTargetId == null || destinationTargetId.isBlank())
+        if (type == SavingsMovementType.TARGET_TO_UNALLOCATED) {
+            if (destinationTargetId != null) throw new IllegalArgumentException("Unallocated transfers cannot have a target destination.");
+        } else if (destinationTargetId == null || destinationTargetId.isBlank())
             throw new IllegalArgumentException("Destination target ID is required.");
         if (type == SavingsMovementType.UNALLOCATED_TO_TARGET && sourceTargetId != null)
             throw new IllegalArgumentException("Unallocated transfers cannot have a target source.");
         if (type == SavingsMovementType.TARGET_TO_TARGET
+                && (sourceTargetId == null || sourceTargetId.isBlank()))
+            throw new IllegalArgumentException("Source target ID is required.");
+        if (type == SavingsMovementType.TARGET_TO_UNALLOCATED
                 && (sourceTargetId == null || sourceTargetId.isBlank()))
             throw new IllegalArgumentException("Source target ID is required.");
         if (sourceTargetId != null && sourceTargetId.equals(destinationTargetId))

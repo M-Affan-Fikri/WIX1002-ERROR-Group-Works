@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
+import com.errorocc8.smartsttudentbudgettracker.model.SavingsMovementType;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTarget;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTargetOpeningAllocation;
 import com.errorocc8.smartsttudentbudgettracker.store.SavingsFileStore;
@@ -101,5 +102,46 @@ class SavingsServiceTest {
         assertEquals(1, service.getTargets().length);
         assertEquals("TARGET-A", service.getTargets()[0].id());
         assertEquals(new BigDecimal("100.00"), service.getTotalActualSavings());
+    }
+
+    @Test
+    void movesTargetBalanceToUnallocatedAndRetainsArchivedId() throws Exception {
+        var file = new SavingsFileStore(directory.resolve("savings.txt"));
+        var service = new SavingsService(new SavingsStore(), file, () -> "TARGET-B");
+        service.initialize(opening(), new SavingsTarget[]{new SavingsTarget("TARGET-A", "Laptop", new BigDecimal("100"))}, true);
+        BigDecimal totalBefore = service.getTotalActualSavings();
+
+        service.transferTargetToUnallocated("TARGET-A", new BigDecimal("20"), DATE);
+        assertEquals(new BigDecimal("30.00"), service.getTargetBalance("TARGET-A"));
+        assertEquals(new BigDecimal("50.00"), service.getUnallocatedBalance());
+        assertEquals(totalBefore, service.getTotalActualSavings());
+
+        assertEquals(true, service.deleteTarget("TARGET-A", DATE, true));
+        assertEquals(new BigDecimal("0.00"), service.getTargetBalance("TARGET-A"));
+        assertEquals(new BigDecimal("80.00"), service.getUnallocatedBalance());
+        assertEquals(totalBefore, service.getTotalActualSavings());
+        assertEquals(false, service.getTargets()[0].active());
+        assertEquals(SavingsMovementType.TARGET_TO_UNALLOCATED, service.getMovements()[1].type());
+        assertEquals(2, service.getMovements().length);
+        assertEquals(false, service.deleteTarget("TARGET-A", DATE, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.transferUnallocatedToTarget("TARGET-A", BigDecimal.ONE, DATE));
+
+        var reloaded = new SavingsService(new SavingsStore(), file, () -> "TARGET-A");
+        reloaded.loadExisting(opening());
+        assertEquals("TARGET-A", reloaded.getTargets()[0].id());
+        assertEquals(false, reloaded.getTargets()[0].active());
+        assertEquals(new BigDecimal("80.00"), reloaded.getUnallocatedBalance());
+        assertEquals(totalBefore, reloaded.getTotalActualSavings());
+        assertThrows(IllegalArgumentException.class, () -> reloaded.createTarget("Reused", BigDecimal.TEN));
+    }
+
+    @Test
+    void requiresConfirmationBeforeArchivingTarget() throws Exception {
+        var service = new SavingsService(new SavingsStore(), new SavingsFileStore(directory.resolve("savings.txt")), () -> "TARGET-B");
+        service.initialize(opening(), new SavingsTarget[]{new SavingsTarget("TARGET-A", "Laptop", new BigDecimal("100"))}, true);
+        assertThrows(IllegalStateException.class, () -> service.deleteTarget("TARGET-A", DATE, false));
+        assertEquals(true, service.getTargets()[0].active());
+        assertEquals(0, service.getMovements().length);
     }
 }

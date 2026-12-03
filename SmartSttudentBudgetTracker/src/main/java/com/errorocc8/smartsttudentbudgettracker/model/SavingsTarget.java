@@ -5,7 +5,11 @@ import java.math.RoundingMode;
 import java.util.Objects;
 
 /** User-defined savings goal; its current balance is derived from opening allocation and movements. */
-public record SavingsTarget(String id, String name, BigDecimal targetAmount) {
+public record SavingsTarget(String id, String name, BigDecimal targetAmount, boolean active) {
+    public SavingsTarget(String id, String name, BigDecimal targetAmount) {
+        this(id, name, targetAmount, true);
+    }
+
     public SavingsTarget {
         if (id == null || id.isBlank()) throw new IllegalArgumentException("Target ID is required.");
         if (name == null || name.isBlank()) throw new IllegalArgumentException("Target name is required.");

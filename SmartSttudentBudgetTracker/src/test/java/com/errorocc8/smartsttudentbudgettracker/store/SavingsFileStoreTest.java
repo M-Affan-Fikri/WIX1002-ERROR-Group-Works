@@ -28,6 +28,7 @@ class SavingsFileStoreTest {
         assertEquals("Goal\\Name", loaded.targets()[0].name());
         assertEquals(new BigDecimal("2.25"), loaded.movements()[0].amount());
         assertEquals(SavingsMovementType.UNALLOCATED_TO_TARGET, loaded.movements()[0].type());
+        assertEquals(true, loaded.targets()[0].active());
     }
 
     @Test
@@ -37,5 +38,14 @@ class SavingsFileStoreTest {
         Path malformedPath = directory.resolve("malformed.txt");
         Files.writeString(malformedPath, "PENNY_WISE|1|SAVINGS\nTARGET|id|name|0\n");
         assertThrows(java.io.IOException.class, () -> new SavingsFileStore(malformedPath).load());
+    }
+
+    @Test
+    void readsLegacySavingsFileAsActiveTargets() throws Exception {
+        Path legacyPath = directory.resolve("legacy.txt");
+        Files.writeString(legacyPath, "PENNY_WISE|1|SAVINGS\nTARGET|OLD|Legacy%20goal|25.00\n");
+        var loaded = new SavingsFileStore(legacyPath).load();
+        assertEquals("OLD", loaded.targets()[0].id());
+        assertEquals(true, loaded.targets()[0].active());
     }
 }
