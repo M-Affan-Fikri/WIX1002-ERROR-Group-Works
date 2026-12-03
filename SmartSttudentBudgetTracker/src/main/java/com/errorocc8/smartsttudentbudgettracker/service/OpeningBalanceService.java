@@ -4,6 +4,7 @@ import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTargetOpeningAllocation;
 import com.errorocc8.smartsttudentbudgettracker.store.OpeningBalanceFileStore;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -53,10 +54,12 @@ public final class OpeningBalanceService {
     }
 
     /** Only Available Balance can be edited; start date and initial savings stay fixed. */
-    public OpeningBalance editAvailableBalance(BigDecimal newAmount, Transaction[] currentTransactions) throws IOException {
+    /** Revalidates the edited opening amount against transactions and the current Financial Adjustments. */
+    public OpeningBalance editAvailableBalance(BigDecimal newAmount, Transaction[] currentTransactions,
+            FinancialAdjustment[] adjustments) throws IOException {
         OpeningBalance current = getOpeningBalance();
         OpeningBalance updated = current.withAvailableBalance(newAmount);
-        new AccountBookService(updated).validateNonNegativeBalances(currentTransactions);
+        new AccountBookService(updated).validateNonNegativeBalances(currentTransactions, adjustments);
         fileStore.save(updated);
         openingBalance = updated;
         return updated;

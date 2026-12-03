@@ -3,6 +3,9 @@ package com.errorocc8.smartsttudentbudgettracker.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
+import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentBucket;
+import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentEntry;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTarget;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTargetOpeningAllocation;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
@@ -33,12 +36,16 @@ class FinancialSummaryServiceTest {
             transaction("TXN-0002", LocalDate.of(2026, 11, 12), "expense", "15", TransactionType.EXPENSE),
             transaction("TXN-0003", LocalDate.of(2026, 12, 1), "other month", "7", TransactionType.EXPENSE)
         };
-        var summary = new FinancialSummaryService(accountBook, savings).calculate(YearMonth.of(2026, 11), transactions);
+        FinancialAdjustment[] adjustments = {new FinancialAdjustment("ADJ-0001", LocalDate.of(2026, 12, 3),
+            "Cash correction", null, new AdjustmentEntry[]{
+                new AdjustmentEntry(AdjustmentBucket.AVAILABLE_BALANCE, null, new BigDecimal("-10"))})};
+        var summary = new FinancialSummaryService(accountBook, savings, () -> adjustments)
+                .calculate(YearMonth.of(2026, 11), transactions);
         assertEquals(new BigDecimal("50.00"), summary.totalIncome());
         assertEquals(new BigDecimal("15.00"), summary.grossExpenses());
         assertEquals(new BigDecimal("15.00"), summary.netExpenses());
         assertEquals(new BigDecimal("35.00"), summary.netCashFlow());
-        assertEquals(new BigDecimal("128.00"), summary.availableBalance());
+        assertEquals(new BigDecimal("118.00"), summary.availableBalance());
         assertEquals(new BigDecimal("50.00"), summary.totalActualSavings());
     }
 

@@ -1,6 +1,7 @@
 package com.errorocc8.smartsttudentbudgettracker.service;
 
 import com.errorocc8.smartsttudentbudgettracker.model.FinancialSummary;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
 import com.errorocc8.smartsttudentbudgettracker.model.TransactionRole;
@@ -8,15 +9,19 @@ import com.errorocc8.smartsttudentbudgettracker.model.TransactionType;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /** Calculates Feature 1 summary metrics from currently supported STANDARD transactions. */
 public final class FinancialSummaryService {
     private final AccountBookService accountBook;
     private final SavingsService savings;
+    private final Supplier<FinancialAdjustment[]> adjustmentSupplier;
 
-    public FinancialSummaryService(AccountBookService accountBook, SavingsService savings) {
+    public FinancialSummaryService(AccountBookService accountBook, SavingsService savings,
+            Supplier<FinancialAdjustment[]> adjustmentSupplier) {
         this.accountBook = Objects.requireNonNull(accountBook);
         this.savings = Objects.requireNonNull(savings);
+        this.adjustmentSupplier = Objects.requireNonNull(adjustmentSupplier);
     }
 
     /** Refund and Savings Interest roles are not yet supported by the current transaction model. */
@@ -40,6 +45,6 @@ public final class FinancialSummaryService {
         BigDecimal netExpenses = expenses.subtract(refunds).max(BigDecimal.ZERO.setScale(2));
         BigDecimal netCashFlow = income.add(refunds).subtract(expenses);
         return new FinancialSummary(period, income, expenses, refunds, netExpenses, netCashFlow,
-                accountBook.currentAvailableBalance(transactions), savings.getTotalActualSavings());
+                accountBook.currentAvailableBalance(transactions, adjustmentSupplier.get()), savings.getTotalActualSavings());
     }
 }

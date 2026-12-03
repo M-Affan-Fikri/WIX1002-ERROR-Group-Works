@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTargetOpeningAllocation;
 import com.errorocc8.smartsttudentbudgettracker.model.TransactionRole;
 import com.errorocc8.smartsttudentbudgettracker.model.TransactionType;
@@ -25,7 +26,8 @@ class RefundServiceTest {
         var file = new TransactionFileStore(directory.resolve("transactions.txt"));
         var opening = new OpeningBalance(today, new BigDecimal("500"), BigDecimal.ZERO, BigDecimal.ZERO,
                 BigDecimal.ZERO, new SavingsTargetOpeningAllocation[0]);
-        var ordinary = new TransactionService(store, categories, () -> "TXN-0001", file, new AccountBookService(opening));
+        var ordinary = new TransactionService(store, categories, () -> "TXN-0001", file,
+                new AccountBookService(opening), () -> new FinancialAdjustment[0]);
         ordinary.initializeEmpty(true);
         var expense = ordinary.add(today, "Books", new BigDecimal("100"), TransactionType.EXPENSE,
                 "STD-EXPENSE-EDUCATION", null, null, today);

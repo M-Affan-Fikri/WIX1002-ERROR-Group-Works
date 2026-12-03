@@ -3,6 +3,8 @@ package com.errorocc8.smartsttudentbudgettracker.service;
 import com.errorocc8.smartsttudentbudgettracker.model.AccountBookEntry;
 import com.errorocc8.smartsttudentbudgettracker.model.AccountBookFilter;
 import com.errorocc8.smartsttudentbudgettracker.model.AccountBookPage;
+import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentBucket;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
 import com.errorocc8.smartsttudentbudgettracker.model.PaymentMethod;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
@@ -33,13 +35,22 @@ public final class AccountBookService {
     }
 
     public BigDecimal currentAvailableBalance(Transaction[] transactions) {
-        AccountBookEntry[] statement = statement(transactions);
+        return currentAvailableBalance(transactions, new FinancialAdjustment[0]);
+    }
+
+    public BigDecimal currentAvailableBalance(Transaction[] transactions, FinancialAdjustment[] adjustments) {
+        AccountBookEntry[] statement = statement(transactions, adjustments);
         return statement[statement.length - 1].balance();
     }
 
     /** Rejects any ordinary transaction set that makes Available Balance negative. */
     public void validateNonNegativeBalances(Transaction[] transactions) {
-        AccountBookEntry[] rows = statement(transactions);
+        validateNonNegativeBalances(transactions, new FinancialAdjustment[0]);
+    }
+
+    /** Applies same-date Financial Adjustments after that date's transactions. */
+    public void validateNonNegativeBalances(Transaction[] transactions, FinancialAdjustment[] adjustments) {
+        AccountBookEntry[] rows = statement(transactions, adjustments);
         for (AccountBookEntry row : rows) {
             if (row.balance().signum() < 0)
                 throw new IllegalArgumentException("Available Balance cannot become negative.");
@@ -47,8 +58,13 @@ public final class AccountBookService {
     }
 
     public AccountBookEntry[] getStatement(Transaction[] transactions, SortOrder order) {
+        return getStatement(transactions, new FinancialAdjustment[0], order);
+    }
+
+    /** Returns transaction and Available Balance adjustment rows in date order. */
+    public AccountBookEntry[] getStatement(Transaction[] transactions, FinancialAdjustment[] adjustments, SortOrder order) {
         if (order == null) order = SortOrder.OLDEST_FIRST;
-        AccountBookEntry[] chronological = statement(transactions);
+        AccountBookEntry[] chronological = statement(transactions, adjustments);
         if (order == SortOrder.OLDEST_FIRST) return chronological;
         for (int i = 1; i < chronological.length; i++) {
             AccountBookEntry key = chronological[i];
@@ -62,21 +78,27 @@ public final class AccountBookService {
         return chronological;
     }
 
-    /** Filters, sorts and paginates the statement; each page has at most 20 rows. */
+    /** Filters, sorts and paginates the statement; each page has at most 20 activity rows. */
     public AccountBookPage getPage(Transaction[] transactions, AccountBookFilter filter,
             SortOrder order, int pageNumber) {
+        return getPage(transactions, new FinancialAdjustment[0], filter, order, pageNumber);
+    }
+
+    /** Filters and paginates transactions and Available Balance adjustments as statement activity rows. */
+    public AccountBookPage getPage(Transaction[] transactions, FinancialAdjustment[] adjustments,
+            AccountBookFilter filter, SortOrder order, int pageNumber) {
         if (pageNumber < 1) throw new IllegalArgumentException("Page number starts at 1.");
         if (order == null) order = SortOrder.OLDEST_FIRST;
         if (filter == null) filter = new AccountBookFilter(null, null, null, null, null);
-        AccountBookEntry[] sorted = getStatement(transactions, order);
-        AccountBookEntry[] matchingTransactions = new AccountBookEntry[sorted.length];
+        AccountBookEntry[] sorted = getStatement(transactions, adjustments, order);
+        AccountBookEntry[] matchingEntries = new AccountBookEntry[sorted.length];
         int matchingCount = 0;
         AccountBookEntry openingRow = null;
         for (AccountBookEntry row : sorted) {
             if (row.openingRow()) {
                 if (matches(row, null, filter)) openingRow = row;
-            } else if (matches(row, findById(transactions, row.transactionId()), filter)) {
-                matchingTransactions[matchingCount++] = row;
+            } else if (matches(row, row.adjustmentId() == null ? findById(transactions, row.transactionId()) : null, filter)) {
+                matchingEntries[matchingCount++] = row;
             }
         }
         int total = matchingCount;
@@ -90,7 +112,7 @@ public final class AccountBookService {
         AccountBookEntry[] page = new AccountBookEntry[pageCount + ((openingFirst || openingLast) ? 1 : 0)];
         int destination = 0;
         if (openingFirst) page[destination++] = openingRow;
-        for (int i = start; i < end; i++) page[destination++] = matchingTransactions[i];
+        for (int i = start; i < end; i++) page[destination++] = matchingEntries[i];
         if (openingLast && !openingFirst) page[destination] = openingRow;
         return new AccountBookPage(page, pageNumber, pages, total);
     }
@@ -102,6 +124,12 @@ public final class AccountBookService {
                     && filter.paymentMethods().length == 0 && filter.descriptionSearch().isEmpty();
         }
         if (filter.months().length > 0 && !hasMonth(filter.months(), YearMonth.from(row.date()))) return false;
+        if (source == null) {
+            if (filter.types().length > 0 || filter.categoryIds().length > 0 || filter.paymentMethods().length > 0)
+                return false;
+            return filter.descriptionSearch().isEmpty() || row.description().toLowerCase(Locale.ROOT)
+                    .contains(filter.descriptionSearch().toLowerCase(Locale.ROOT));
+        }
         if (filter.types().length > 0 && !hasType(filter.types(), source.getType())) return false;
         if (filter.categoryIds().length > 0 && !hasCategory(filter.categoryIds(), source.getCategoryId())) return false;
         if (filter.paymentMethods().length > 0 && !hasPaymentMethod(filter.paymentMethods(), source.getPaymentMethod())) return false;
@@ -145,46 +173,74 @@ public final class AccountBookService {
         return months;
     }
 
-    private AccountBookEntry[] statement(Transaction[] transactions) {
+    private AccountBookEntry[] statement(Transaction[] transactions, FinancialAdjustment[] adjustments) {
         OpeningBalance opening = currentOpening();
         if (transactions == null) throw new IllegalArgumentException("Transactions are required.");
-        Ordered[] ordered = new Ordered[transactions.length];
+        if (adjustments == null) throw new IllegalArgumentException("Financial Adjustments are required.");
+        StatementEvent[] ordered = new StatementEvent[transactions.length + adjustments.length];
+        int count = 0;
         for (int i = 0; i < transactions.length; i++) {
             if (transactions[i] == null) throw new IllegalArgumentException("Transactions cannot contain null.");
-            ordered[i] = new Ordered(transactions[i], i);
+            ordered[count++] = StatementEvent.transaction(transactions[i]);
         }
+        for (FinancialAdjustment adjustment : adjustments) {
+            if (adjustment == null) throw new IllegalArgumentException("Financial Adjustments cannot contain null.");
+            boolean affectsAvailableBalance = false;
+            for (var entry : adjustment.entries())
+                if (entry.bucket() == AdjustmentBucket.AVAILABLE_BALANCE) affectsAvailableBalance = true;
+            if (affectsAvailableBalance) ordered[count++] = StatementEvent.adjustment(adjustment);
+        }
+        ordered = java.util.Arrays.copyOf(ordered, count);
         for (int i = 1; i < ordered.length; i++) {
-            Ordered key = ordered[i];
+            StatementEvent key = ordered[i];
             int j = i - 1;
-            while (j >= 0 && (ordered[j].transaction.getDate().isAfter(key.transaction.getDate())
-                    || (ordered[j].transaction.getDate().equals(key.transaction.getDate())
-                    && ordered[j].sequence > key.sequence))) {
+            while (j >= 0 && ordered[j].date().isAfter(key.date())) {
                 ordered[j + 1] = ordered[j];
                 j--;
             }
             ordered[j + 1] = key;
         }
         int included = 0;
-        for (Ordered item : ordered) if (!item.transaction.getDate().isBefore(opening.getStartDate())) included++;
+        for (StatementEvent item : ordered) if (!item.date().isBefore(opening.getStartDate())) included++;
         AccountBookEntry[] result = new AccountBookEntry[included + 1];
         BigDecimal balance = opening.getAvailableBalance();
         result[0] = new AccountBookEntry(opening.getStartDate(), "Opening Balance", ZERO, ZERO, balance, null, true);
         int row = 1;
-        for (Ordered item : ordered) {
-            Transaction transaction = item.transaction;
-            if (transaction.getDate().isBefore(opening.getStartDate())) continue;
-            BigDecimal out = transaction.getType() == TransactionType.EXPENSE ? transaction.getAmount() : ZERO;
-            BigDecimal in = transaction.getType() == TransactionType.INCOME ? transaction.getAmount() : ZERO;
-            balance = balance.add(in).subtract(out);
-            result[row++] = new AccountBookEntry(transaction.getDate(), transaction.getDescription(), out, in,
-                    balance, transaction.getId(), false);
+        for (StatementEvent item : ordered) {
+            if (item.date().isBefore(opening.getStartDate())) continue;
+            if (item.transaction() != null) {
+                Transaction transaction = item.transaction();
+                BigDecimal out = transaction.getType() == TransactionType.EXPENSE ? transaction.getAmount() : ZERO;
+                BigDecimal in = transaction.getType() == TransactionType.INCOME ? transaction.getAmount() : ZERO;
+                balance = balance.add(in).subtract(out);
+                result[row++] = new AccountBookEntry(transaction.getDate(), transaction.getDescription(), out, in,
+                        balance, transaction.getId(), false);
+            } else {
+                FinancialAdjustment adjustment = item.adjustment();
+                BigDecimal delta = availableBalanceDelta(adjustment);
+                BigDecimal out = delta.signum() < 0 ? delta.abs() : ZERO;
+                BigDecimal in = delta.signum() > 0 ? delta : ZERO;
+                balance = balance.add(delta);
+                result[row++] = new AccountBookEntry(adjustment.date(), "Financial Adjustment: " + adjustment.reason(),
+                        out, in, balance, null, false, adjustment.id());
+            }
         }
         return result;
+    }
+
+    private static BigDecimal availableBalanceDelta(FinancialAdjustment adjustment) {
+        for (var entry : adjustment.entries())
+            if (entry.bucket() == AdjustmentBucket.AVAILABLE_BALANCE) return entry.delta();
+        return ZERO;
     }
 
     private OpeningBalance currentOpening() {
         return Objects.requireNonNull(openingSupplier.get(), "Opening balance is not initialized.");
     }
 
-    private record Ordered(Transaction transaction, int sequence) { }
+    private record StatementEvent(Transaction transaction, FinancialAdjustment adjustment) {
+        private static StatementEvent transaction(Transaction value) { return new StatementEvent(value, null); }
+        private static StatementEvent adjustment(FinancialAdjustment value) { return new StatementEvent(null, value); }
+        private java.time.LocalDate date() { return transaction != null ? transaction.getDate() : adjustment.date(); }
+    }
 }

@@ -2,7 +2,7 @@ package com.errorocc8.smartsttudentbudgettracker.model;
 
 import java.util.Objects;
 
-/** One backend-paginated Account Book result. Page numbering is one-based. */
+/** One backend-paginated Account Book result. totalEntries counts transaction and adjustment rows. */
 public record AccountBookPage(AccountBookEntry[] entries, int pageNumber, int totalPages, int totalEntries) {
     public AccountBookPage { entries = Objects.requireNonNull(entries).clone(); }
     @Override public AccountBookEntry[] entries() { return entries.clone(); }

@@ -27,3 +27,11 @@ Amzar approved on 2026-12-02 that the opening balance is the point-in-time Avail
 - Khairul aligns shared ID and TXT conventions during backend integration.
 - Nizar connects the GUI to these backend operations; no GUI work is included here.
 - Savings modules will consume the initial allocation record and own subsequent savings movements. This slice does not implement ongoing savings operations or Financial Summary.
+
+## Financial Adjustment integration
+
+- Available Balance Financial Adjustments appear as separate Account Book activity rows and remain distinct from Income and Expense transactions.
+- Rows are ordered by date. For the same date, transaction rows keep their original order and Available Balance adjustments follow them, as approved by Amzar on 2026-12-03.
+- Adjustment rows participate in month and description filters. Transaction type, category and payment-method filters do not match adjustment rows.
+- The 20-row page limit counts transaction and Available Balance adjustment activity rows; the opening row is additional.
+- Account Book, transaction balance validation, opening-balance edits and Financial Summary must use the same current Financial Adjustment snapshot so an adjustment cannot be omitted from the Available Balance calculation.

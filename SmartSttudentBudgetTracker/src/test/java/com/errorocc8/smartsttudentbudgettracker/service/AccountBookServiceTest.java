@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
 import com.errorocc8.smartsttudentbudgettracker.model.AccountBookFilter;
+import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentBucket;
+import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentEntry;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.PaymentMethod;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTargetOpeningAllocation;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
@@ -83,6 +86,46 @@ class AccountBookServiceTest {
         var result = service.getPage(transactions, filter, AccountBookService.SortOrder.OLDEST_FIRST, 1);
         assertEquals(1, result.totalEntries());
         assertEquals("TXN-0001", result.entries()[0].transactionId());
+    }
+
+    @Test
+    void appliesAvailableBalanceAdjustmentsAfterSameDayTransactions() {
+        Transaction[] transactions = {txn("TXN-0001", start, "groceries", "30.00", TransactionType.EXPENSE)};
+        FinancialAdjustment[] adjustments = {new FinancialAdjustment("ADJ-0001", start,
+            "Cash correction", "Counted cash", new AdjustmentEntry[]{
+                new AdjustmentEntry(AdjustmentBucket.AVAILABLE_BALANCE, null, new BigDecimal("-25.00"))})};
+
+        var rows = service.getStatement(transactions, adjustments, AccountBookService.SortOrder.OLDEST_FIRST);
+
+        assertEquals(3, rows.length);
+        assertEquals(new BigDecimal("70.00"), rows[1].balance());
+        assertEquals("ADJ-0001", rows[2].adjustmentId());
+        assertEquals(new BigDecimal("25.00"), rows[2].moneyOut());
+        assertEquals(new BigDecimal("45.00"), rows[2].balance());
+        assertEquals(new BigDecimal("45.00"), service.currentAvailableBalance(transactions, adjustments));
+
+        var textFilter = new AccountBookFilter(null, null, null, null, "cash correction");
+        var matchingAdjustment = service.getPage(transactions, adjustments, textFilter,
+                AccountBookService.SortOrder.OLDEST_FIRST, 1);
+        assertEquals(1, matchingAdjustment.totalEntries());
+        assertEquals("ADJ-0001", matchingAdjustment.entries()[0].adjustmentId());
+
+        var expenseFilter = new AccountBookFilter(null, new TransactionType[]{TransactionType.EXPENSE},
+                null, null, null);
+        var matchingTransactions = service.getPage(transactions, adjustments, expenseFilter,
+                AccountBookService.SortOrder.OLDEST_FIRST, 1);
+        assertEquals(1, matchingTransactions.totalEntries());
+        assertEquals("TXN-0001", matchingTransactions.entries()[0].transactionId());
+    }
+
+    @Test
+    void rejectsDailyBalanceThatBecomesNegativeAfterAdjustment() {
+        Transaction[] transactions = {txn("TXN-0001", start, "expense", "50.00", TransactionType.EXPENSE)};
+        FinancialAdjustment[] adjustments = {new FinancialAdjustment("ADJ-0001", start,
+            "Cash correction", null, new AdjustmentEntry[]{
+                new AdjustmentEntry(AdjustmentBucket.AVAILABLE_BALANCE, null, new BigDecimal("-60.00"))})};
+        assertThrows(IllegalArgumentException.class,
+                () -> service.validateNonNegativeBalances(transactions, adjustments));
     }
 
     private static Transaction txn(String id, LocalDate date, String description, String amount, TransactionType type) {

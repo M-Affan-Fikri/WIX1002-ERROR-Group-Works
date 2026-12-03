@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
+import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentBucket;
+import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentEntry;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTargetOpeningAllocation;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
 import com.errorocc8.smartsttudentbudgettracker.model.TransactionType;
@@ -28,7 +31,8 @@ class OpeningBalanceFileStoreTest {
         assertEquals(new BigDecimal("250.00"), loaded.getInitialTotalActualBalance());
         assertEquals(opening.getStartDate(), loaded.getStartDate());
         assertEquals("35.00", loaded.getTargetAllocations()[0].amount().toPlainString());
-        service.editAvailableBalance(new BigDecimal("225.00"), new com.errorocc8.smartsttudentbudgettracker.model.Transaction[0]);
+        service.editAvailableBalance(new BigDecimal("225.00"), new com.errorocc8.smartsttudentbudgettracker.model.Transaction[0],
+                new com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment[0]);
         assertEquals(new BigDecimal("50.00"), service.getOpeningBalance().getInitialActualSavings());
     }
 
@@ -50,7 +54,26 @@ class OpeningBalanceFileStoreTest {
         Transaction[] transactions = {new Transaction("TXN-0001", start, "expense", new BigDecimal("70"),
                 TransactionType.EXPENSE, "STD-EXPENSE-OTHER", null, null)};
         assertThrows(IllegalArgumentException.class,
-                () -> service.editAvailableBalance(new BigDecimal("50.00"), transactions));
+                () -> service.editAvailableBalance(new BigDecimal("50.00"), transactions,
+                        new com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment[0]));
+        assertEquals(new BigDecimal("100.00"), service.getOpeningBalance().getAvailableBalance());
+    }
+
+    @Test
+    void includesAdjustmentsWhenValidatingAnOpeningBalanceEdit() throws Exception {
+        LocalDate start = LocalDate.of(2026, 12, 2);
+        var service = new com.errorocc8.smartsttudentbudgettracker.service.OpeningBalanceService(
+                new OpeningBalanceFileStore(directory.resolve("adjusted-opening.txt")),
+                java.time.Clock.fixed(start.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant(), java.time.ZoneId.systemDefault()));
+        service.initialize(new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                new SavingsTargetOpeningAllocation[0]);
+        Transaction[] transactions = {new Transaction("TXN-0001", start, "expense", new BigDecimal("20"),
+                TransactionType.EXPENSE, "STD-EXPENSE-OTHER", null, null)};
+        FinancialAdjustment[] adjustments = {new FinancialAdjustment("ADJ-0001", start, "Cash correction", null,
+                new AdjustmentEntry[]{new AdjustmentEntry(AdjustmentBucket.AVAILABLE_BALANCE, null, new BigDecimal("-30"))})};
+
+        assertThrows(IllegalArgumentException.class, () -> service.editAvailableBalance(
+                new BigDecimal("40.00"), transactions, adjustments));
         assertEquals(new BigDecimal("100.00"), service.getOpeningBalance().getAvailableBalance());
     }
 
@@ -64,7 +87,8 @@ class OpeningBalanceFileStoreTest {
                 new BigDecimal("10.00"), new SavingsTargetOpeningAllocation[0]);
         var accountBook = service.accountBookService();
         assertEquals(new BigDecimal("80.00"), accountBook.currentAvailableBalance(new Transaction[0]));
-        service.editAvailableBalance(new BigDecimal("120.00"), new Transaction[0]);
+        service.editAvailableBalance(new BigDecimal("120.00"), new Transaction[0],
+                new com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment[0]);
         assertEquals(new BigDecimal("120.00"), accountBook.currentAvailableBalance(new Transaction[0]));
         assertEquals(new BigDecimal("20.00"), file.load().getInitialActualSavings());
     }

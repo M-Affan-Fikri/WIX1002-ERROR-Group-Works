@@ -2,6 +2,7 @@ package com.errorocc8.smartsttudentbudgettracker.service;
 
 import com.errorocc8.smartsttudentbudgettracker.model.Category;
 import com.errorocc8.smartsttudentbudgettracker.model.PaymentMethod;
+import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
 import com.errorocc8.smartsttudentbudgettracker.model.TransactionType;
 import com.errorocc8.smartsttudentbudgettracker.store.CategoryStore;
@@ -20,17 +21,19 @@ public final class TransactionService {
     private final Supplier<String> transactionIdSupplier;
     private final TransactionFileStore fileStore;
     private final AccountBookService accountBookService;
+    private final Supplier<FinancialAdjustment[]> adjustmentSupplier;
     private boolean ready;
 
-    /** ID allocation and opening-balance calculation are injected integration boundaries. */
+    /** Injects the current adjustment snapshot so transaction validation uses the full Available Balance. */
     public TransactionService(TransactionStore transactionStore, CategoryStore categoryStore,
             Supplier<String> transactionIdSupplier, TransactionFileStore fileStore,
-            AccountBookService accountBookService) {
+            AccountBookService accountBookService, Supplier<FinancialAdjustment[]> adjustmentSupplier) {
         this.transactionStore = Objects.requireNonNull(transactionStore);
         this.categoryStore = Objects.requireNonNull(categoryStore);
         this.transactionIdSupplier = Objects.requireNonNull(transactionIdSupplier);
         this.fileStore = Objects.requireNonNull(fileStore);
         this.accountBookService = Objects.requireNonNull(accountBookService);
+        this.adjustmentSupplier = Objects.requireNonNull(adjustmentSupplier);
         this.ready = false;
     }
 
@@ -47,7 +50,7 @@ public final class TransactionService {
             }
         }
         try {
-            accountBookService.validateNonNegativeBalances(loaded);
+            accountBookService.validateNonNegativeBalances(loaded, adjustmentSupplier.get());
         } catch (RuntimeException ex) {
             throw new IOException("Stored transactions violate Available Balance rules.", ex);
         }
@@ -92,7 +95,7 @@ public final class TransactionService {
         Transaction[] current = transactionStore.getAll();
         Transaction[] proposed = java.util.Arrays.copyOf(current, current.length + 1);
         proposed[current.length] = candidate;
-        accountBookService.validateNonNegativeBalances(proposed);
+        accountBookService.validateNonNegativeBalances(proposed, adjustmentSupplier.get());
         String id = Objects.requireNonNull(transactionIdSupplier.get(), "ID supplier returned no ID.");
         Transaction transaction = new Transaction(
                 id, date, description, amount, type, categoryId, paymentMethod, notes);
@@ -170,7 +173,7 @@ public final class TransactionService {
 
     private void validateBalancesOrRollback(Runnable rollback) {
         try {
-            accountBookService.validateNonNegativeBalances(transactionStore.getAll());
+            accountBookService.validateNonNegativeBalances(transactionStore.getAll(), adjustmentSupplier.get());
         } catch (RuntimeException ex) {
             rollback.run();
             throw ex;
