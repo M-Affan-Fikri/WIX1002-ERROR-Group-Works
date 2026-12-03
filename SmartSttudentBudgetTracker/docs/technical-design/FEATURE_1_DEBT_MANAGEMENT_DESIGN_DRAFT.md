@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Amzar — Feature 1 |
 | Status | Approved by Amzar for Debt Account foundation; integration decisions remain open |
-| Scope | Debt Account foundation and separately stored Monthly Commitments |
+| Scope | Debt Accounts, Monthly Commitments, and payment-allocation links |
 
 ## 1. Purpose
 
@@ -51,6 +51,15 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 - Only OPEN accounts accept new commitments. Previously recorded commitments remain available if the account is later closed.
 - Frequency is retained as supplied; normalization and DCRI calculation are deferred until the supported frequency vocabulary is approved.
 
+### 3.4 Payment Allocation slice
+
+- Each allocation has an injected stable ID, an existing standard Expense transaction ID, a Debt Account ID, and a positive allocated amount.
+- Multiple allocations may refer to one Expense for split payments. Their combined amount may be less than or equal to the recorded Expense; it must never exceed it.
+- Allocation data is stored separately in versioned `debt_payment_allocations.txt`.
+- Allocations do not create another transaction and do not automatically reduce Outstanding Debt.
+- Creating an allocation requires an existing Expense and an OPEN debt account. Previously recorded allocations may remain linked to a closed account.
+- Reload validates both references and the allocation total. Invalid/orphan links are reported as invalid stored data.
+
 ## 4. Options considered
 
 ### Option A — Start with Debt Account records only (recommended)
@@ -67,7 +76,7 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 
 ## 5. Recommendation and phase boundary
 
-Implement Option A and the separately stored Monthly Commitment slice. Use injected IDs without selecting a prefix or modifying the shared counter file. Do not record debt payments as new cash movements; a later allocation slice must reference the existing Feature 1 transaction. Keep payment allocations, arrears, DCRI, and debt history as later slices.
+Implement Option A, the separately stored Monthly Commitment slice, and the payment-allocation link slice. Use injected IDs without selecting a prefix or modifying the shared counter file. Keep arrears, DCRI, and debt history as later slices.
 
 ## 6. Decisions deferred
 
@@ -81,6 +90,7 @@ Implement Option A and the separately stored Monthly Commitment slice. Use injec
 
 - [x] Amzar approves the Debt Account foundation and proposed fields.
 - [x] Amzar approves separate Monthly Commitment records with optional due dates.
+- [x] Amzar approves allocations linked by existing Expense transaction ID.
 - [ ] Khairul reviews the shared ID boundary before concrete ID integration.
 - [ ] Category-specific required fields and closure rules are confirmed or explicitly deferred.
 - [ ] Payment allocation remains out of scope until the transaction-link contract is agreed.
