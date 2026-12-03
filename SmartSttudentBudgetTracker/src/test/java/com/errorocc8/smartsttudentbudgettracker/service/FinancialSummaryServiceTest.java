@@ -1,6 +1,7 @@
 package com.errorocc8.smartsttudentbudgettracker.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.errorocc8.smartsttudentbudgettracker.model.OpeningBalance;
 import com.errorocc8.smartsttudentbudgettracker.model.AdjustmentBucket;
@@ -10,6 +11,7 @@ import com.errorocc8.smartsttudentbudgettracker.model.SavingsTarget;
 import com.errorocc8.smartsttudentbudgettracker.model.SavingsTargetOpeningAllocation;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
 import com.errorocc8.smartsttudentbudgettracker.model.TransactionType;
+import com.errorocc8.smartsttudentbudgettracker.model.TransactionRole;
 import com.errorocc8.smartsttudentbudgettracker.store.SavingsFileStore;
 import com.errorocc8.smartsttudentbudgettracker.store.SavingsStore;
 import java.math.BigDecimal;
@@ -47,6 +49,31 @@ class FinancialSummaryServiceTest {
         assertEquals(new BigDecimal("35.00"), summary.netCashFlow());
         assertEquals(new BigDecimal("118.00"), summary.availableBalance());
         assertEquals(new BigDecimal("50.00"), summary.totalActualSavings());
+    }
+
+    @Test
+    void reportsRefundsSeparatelyAndRejectsDeferredSavingsInterest() throws Exception {
+        LocalDate start = LocalDate.of(2026, 12, 1);
+        var opening = new OpeningBalance(start, new BigDecimal("500"), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, new SavingsTargetOpeningAllocation[0]);
+        var savings = new SavingsService(new SavingsStore(), new SavingsFileStore(directory.resolve("summary-savings.txt")), () -> "T1");
+        savings.initialize(opening, new SavingsTarget[0], true);
+        var service = new FinancialSummaryService(new AccountBookService(opening), savings, () -> new FinancialAdjustment[0]);
+        Transaction expense = transaction("TXN-0001", start, "Purchase", "100", TransactionType.EXPENSE);
+        Transaction income = transaction("TXN-0002", start, "Allowance", "200", TransactionType.INCOME);
+        Transaction refund = new Transaction("TXN-0003", start, "Partial refund", new BigDecimal("25"),
+                TransactionType.INCOME, "STD-INCOME-REFUND", null, null, TransactionRole.REFUND, expense.getId());
+
+        var summary = service.calculate(YearMonth.of(2026, 12), new Transaction[]{expense, income, refund});
+        assertEquals(new BigDecimal("200.00"), summary.totalIncome());
+        assertEquals(new BigDecimal("25.00"), summary.refundReceived());
+        assertEquals(new BigDecimal("75.00"), summary.netExpenses());
+        assertEquals(new BigDecimal("125.00"), summary.netCashFlow());
+
+        Transaction interest = new Transaction("TXN-0004", start, "Savings interest", new BigDecimal("3"),
+                TransactionType.INCOME, "STD-INCOME-INTEREST", null, null, TransactionRole.SAVINGS_INTEREST, null);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.calculate(YearMonth.of(2026, 12), new Transaction[]{interest}));
     }
 
     private static Transaction transaction(String id, LocalDate date, String text, String amount, TransactionType type) {

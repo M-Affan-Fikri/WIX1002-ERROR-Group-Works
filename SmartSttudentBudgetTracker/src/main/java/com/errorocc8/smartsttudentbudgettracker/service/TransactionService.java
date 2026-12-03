@@ -1,6 +1,7 @@
 package com.errorocc8.smartsttudentbudgettracker.service;
 
 import com.errorocc8.smartsttudentbudgettracker.model.Category;
+import com.errorocc8.smartsttudentbudgettracker.model.DebtPaymentAllocation;
 import com.errorocc8.smartsttudentbudgettracker.model.PaymentMethod;
 import com.errorocc8.smartsttudentbudgettracker.model.FinancialAdjustment;
 import com.errorocc8.smartsttudentbudgettracker.model.Transaction;
@@ -22,18 +23,21 @@ public final class TransactionService {
     private final TransactionFileStore fileStore;
     private final AccountBookService accountBookService;
     private final Supplier<FinancialAdjustment[]> adjustmentSupplier;
+    private final Supplier<DebtPaymentAllocation[]> debtPaymentAllocationSupplier;
     private boolean ready;
 
     /** Injects the current adjustment snapshot so transaction validation uses the full Available Balance. */
     public TransactionService(TransactionStore transactionStore, CategoryStore categoryStore,
             Supplier<String> transactionIdSupplier, TransactionFileStore fileStore,
-            AccountBookService accountBookService, Supplier<FinancialAdjustment[]> adjustmentSupplier) {
+            AccountBookService accountBookService, Supplier<FinancialAdjustment[]> adjustmentSupplier,
+            Supplier<DebtPaymentAllocation[]> debtPaymentAllocationSupplier) {
         this.transactionStore = Objects.requireNonNull(transactionStore);
         this.categoryStore = Objects.requireNonNull(categoryStore);
         this.transactionIdSupplier = Objects.requireNonNull(transactionIdSupplier);
         this.fileStore = Objects.requireNonNull(fileStore);
         this.accountBookService = Objects.requireNonNull(accountBookService);
         this.adjustmentSupplier = Objects.requireNonNull(adjustmentSupplier);
+        this.debtPaymentAllocationSupplier = Objects.requireNonNull(debtPaymentAllocationSupplier);
         this.ready = false;
     }
 
@@ -124,6 +128,11 @@ public final class TransactionService {
             throw new IllegalArgumentException("Special transactions must use their dedicated service.");
         Transaction replacement = new Transaction(
                 id, date, description, amount, type, categoryId, paymentMethod, notes);
+        BigDecimal linkedDebtAllocations = totalDebtPaymentAllocations(id);
+        if (linkedDebtAllocations.signum() > 0 && replacement.getType() != TransactionType.EXPENSE)
+            throw new IllegalArgumentException("An Expense linked to debt payments cannot be changed to Income.");
+        if (linkedDebtAllocations.compareTo(replacement.getAmount()) > 0)
+            throw new IllegalArgumentException("Expense cannot be reduced below its linked debt payment allocations.");
         BigDecimal linkedRefunds = totalRefunds(id);
         if (existing.getType() == TransactionType.EXPENSE && linkedRefunds.compareTo(replacement.getAmount()) > 0)
             throw new IllegalArgumentException("Expense cannot be reduced below its linked refunds.");
@@ -155,6 +164,8 @@ public final class TransactionService {
         if (existing.getRole() != com.errorocc8.smartsttudentbudgettracker.model.TransactionRole.STANDARD)
             throw new IllegalArgumentException("Special transactions must use their dedicated service.");
         if (totalRefunds(id).signum() > 0) throw new IllegalStateException("Expense with linked refunds cannot be deleted.");
+        if (totalDebtPaymentAllocations(id).signum() > 0)
+            throw new IllegalStateException("Expense with linked debt payment allocations cannot be deleted.");
         Transaction[] before = transactionStore.getAll();
         transactionStore.removeById(id);
         validateBalancesOrRollback(() -> transactionStore.replaceAll(before));
@@ -193,6 +204,17 @@ public final class TransactionService {
         for (Transaction tx : transactionStore.getAll())
             if (tx.getRole() == com.errorocc8.smartsttudentbudgettracker.model.TransactionRole.REFUND
                     && expenseId.equals(tx.getRelatedTransactionId())) total = total.add(tx.getAmount());
+        return total;
+    }
+
+    private BigDecimal totalDebtPaymentAllocations(String transactionId) {
+        BigDecimal total = BigDecimal.ZERO;
+        DebtPaymentAllocation[] allocations = Objects.requireNonNull(
+                debtPaymentAllocationSupplier.get(), "Debt payment allocation snapshot is required.");
+        for (DebtPaymentAllocation allocation : allocations) {
+            if (allocation != null && transactionId.equals(allocation.transactionId()))
+                total = total.add(allocation.amount());
+        }
         return total;
     }
 }

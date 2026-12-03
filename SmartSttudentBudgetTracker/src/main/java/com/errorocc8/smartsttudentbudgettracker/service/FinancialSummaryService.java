@@ -11,7 +11,11 @@ import java.time.YearMonth;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-/** Calculates Feature 1 summary metrics from currently supported STANDARD transactions. */
+/**
+ * Calculates selected-period totals for STANDARD Income/Expense and linked Refund records.
+ * Savings Interest is explicitly unsupported in this slice. Available Balance and actual
+ * Savings are current-position values, not values limited to the selected period.
+ */
 public final class FinancialSummaryService {
     private final AccountBookService accountBook;
     private final SavingsService savings;
@@ -24,7 +28,7 @@ public final class FinancialSummaryService {
         this.adjustmentSupplier = Objects.requireNonNull(adjustmentSupplier);
     }
 
-    /** Refund and Savings Interest roles are not yet supported by the current transaction model. */
+    /** Savings Interest is deferred and fails explicitly rather than being silently misclassified. */
     public FinancialSummary calculate(YearMonth period, Transaction[] transactions) {
         Objects.requireNonNull(period, "Summary period is required.");
         if (transactions == null) throw new IllegalArgumentException("Transactions are required.");
