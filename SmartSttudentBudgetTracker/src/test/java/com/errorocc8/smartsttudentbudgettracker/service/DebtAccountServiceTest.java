@@ -26,6 +26,9 @@ class DebtAccountServiceTest {
         assertEquals(new BigDecimal("4800.00"),loaded.getAll()[0].currentOutstanding());
         assertEquals(DebtAccountStatus.CLOSED,loaded.getAll()[0].status());
         assertEquals("Checked statement",loaded.getAll()[0].balanceContext());
+        assertEquals(3,loaded.getHistory().length);
+        assertEquals("CREATED",loaded.getHistory()[0].action());
+        assertEquals("STATUS_CHANGED",loaded.getHistory()[2].action());
     }
     @Test void requiresConfirmationForOutstandingChanges() throws Exception {
         var service=new DebtAccountService(new DebtAccountStore(),new DebtAccountFileStore(directory.resolve("debts.txt")),()->"DEBT-1");

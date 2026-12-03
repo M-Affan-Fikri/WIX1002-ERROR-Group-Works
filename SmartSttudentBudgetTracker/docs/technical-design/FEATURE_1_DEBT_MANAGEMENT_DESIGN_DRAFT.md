@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Amzar — Feature 1 |
 | Status | Approved by Amzar for Debt Account foundation; integration decisions remain open |
-| Scope | Debt Accounts, Monthly Commitments, and payment-allocation links |
+| Scope | Debt Accounts, Monthly Commitments, payment-allocation links, and account history |
 
 ## 1. Purpose
 
@@ -60,6 +60,12 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 - Creating an allocation requires an existing Expense and an OPEN debt account. Previously recorded allocations may remain linked to a closed account.
 - Reload validates both references and the allocation total. Invalid/orphan links are reported as invalid stored data.
 
+### 3.5 Debt History
+
+- Each create, detail edit, confirmed outstanding-balance update, and lifecycle change adds an immutable full account snapshot with a per-account sequence and action label.
+- Current account rows and history rows share `debts.txt`, so state and history are replaced atomically together.
+- Version 2 reads version 1 account-only files and writes version 2 mixed rows after the next successful update.
+
 ## 4. Options considered
 
 ### Option A — Start with Debt Account records only (recommended)
@@ -91,6 +97,7 @@ Implement Option A, the separately stored Monthly Commitment slice, and the paym
 - [x] Amzar approves the Debt Account foundation and proposed fields.
 - [x] Amzar approves separate Monthly Commitment records with optional due dates.
 - [x] Amzar approves allocations linked by existing Expense transaction ID.
+- [x] Amzar approves immutable account history stored with current account records.
 - [ ] Khairul reviews the shared ID boundary before concrete ID integration.
 - [ ] Category-specific required fields and closure rules are confirmed or explicitly deferred.
 - [ ] Payment allocation remains out of scope until the transaction-link contract is agreed.
