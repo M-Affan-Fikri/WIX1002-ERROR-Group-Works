@@ -1,0 +1,76 @@
+# Feature 1 Debt Management — Design Draft
+
+| Metadata | Details |
+|---|---|
+| Owner | Amzar — Feature 1 |
+| Status | Approved by Amzar for Debt Account foundation; integration decisions remain open |
+| Scope | Debt Account foundation only |
+
+## 1. Purpose
+
+Define a safe first implementation slice for Feature 1 Debt Management, based on Sections 22.1–22.8 of the approved Financial Tracker specification. This draft does not define payment allocation, monthly commitments, arrears, or debt-balance reduction.
+
+## 2. Requirements preserved
+
+- Feature 1 owns debt records; Feature 3 may consume validated data but does not edit the source records directly.
+- Supported categories are Education Loan, Personal Loan, Credit Card, PayLater/BNPL, Informal Debt, and Other Debt.
+- Account lifecycle supports OPEN, CLOSED, and ARCHIVED. Closing or archiving does not erase history or silently change the outstanding amount.
+- No payment amount is assumed to reduce principal.
+- Debt IDs are stable and never reused. The shared ID prefix and counter contract remain subject to Khairul's review.
+
+## 3. Proposed Debt Account foundation
+
+### 3.1 Account fields
+
+Each account stores:
+
+- stable account ID, allocated through an injected ID supplier;
+- required debt category;
+- required user-provided account name or creditor/provider label;
+- optional user-provided notes;
+- lifecycle state: OPEN, CLOSED, or ARCHIVED;
+- optional baseline and current outstanding amounts, each represented as money and updated only through explicit user confirmation;
+- creation date and last-updated date.
+
+No automatic outstanding-balance change is inferred from a transaction. Account closure does not require the amount to be zero in this first slice; closure checks require product confirmation before being enforced.
+
+### 3.2 Storage and object model
+
+- Use plain arrays and explicit counters, consistent with the project storage restriction.
+- Store account snapshots in one versioned UTF-8 `debts.txt` file, using escaped pipe-delimited records and an atomic temporary-file replacement.
+- Load must reject malformed records and missing files; an empty file is created only after explicit confirmation.
+- Persistence failure restores the previous in-memory snapshot.
+- Keep future commitments, payment allocations, arrears evidence, and history as separate record types rather than embedding them as account fields.
+
+## 4. Options considered
+
+### Option A — Start with Debt Account records only (recommended)
+
+**Pros:** Establishes ownership, stable IDs, categories, lifecycle, and persistence without inventing payment behavior. Can be implemented and tested independently from transaction linkage.
+
+**Cons:** Does not yet provide repayment schedules, payment allocation, current arrears, or debt reduction workflows.
+
+### Option B — Implement accounts, commitments, allocations, and history together
+
+**Pros:** Delivers a broader end-to-end debt workflow.
+
+**Cons:** Requires technical schemas for several linked record types, an approved way to link one actual transaction to multiple debt allocations, and rules for outstanding-balance verification. The specification reserves those details for technical and integration design.
+
+## 5. Recommendation and phase boundary
+
+Implement Option A first. Use injected IDs without selecting a prefix or modifying the shared counter file. Do not record debt payments as new cash movements; a later allocation slice must reference the existing Feature 1 transaction. Keep monthly commitments, payment allocations, arrears, DCRI, and debt history as later slices.
+
+## 6. Decisions deferred
+
+1. Khairul confirms the Debt Account ID prefix and shared counter service.
+2. Product/backend confirms whether account name is required for every category and which account fields are mandatory by category.
+3. Product/backend confirms whether OPEN accounts may omit outstanding amount and what evidence qualifies a user-confirmed update.
+4. Product/backend defines closure eligibility and required historical debt-state retention.
+5. Backend owners define payment-link and split-allocation contracts before implementing actual payment allocations.
+
+## 7. Review checklist
+
+- [x] Amzar approves the Debt Account foundation and proposed fields.
+- [ ] Khairul reviews the shared ID boundary before concrete ID integration.
+- [ ] Category-specific required fields and closure rules are confirmed or explicitly deferred.
+- [ ] Payment allocation remains out of scope until the transaction-link contract is agreed.

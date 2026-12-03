@@ -1,0 +1,36 @@
+package com.errorocc8.smartsttudentbudgettracker.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.errorocc8.smartsttudentbudgettracker.model.DebtAccountStatus;
+import com.errorocc8.smartsttudentbudgettracker.model.DebtCategory;
+import com.errorocc8.smartsttudentbudgettracker.store.DebtAccountFileStore;
+import com.errorocc8.smartsttudentbudgettracker.store.DebtAccountStore;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class DebtAccountServiceTest {
+    @TempDir Path directory;
+    @Test void createsUpdatesAndReloadsAccountWithoutInferringPayments() throws Exception {
+        var file=new DebtAccountFileStore(directory.resolve("debts.txt"));
+        var service=new DebtAccountService(new DebtAccountStore(),file,()->"DEBT-1");
+        service.initializeEmpty(true); LocalDate date=LocalDate.of(2026,12,3);
+        var created=service.create(DebtCategory.EDUCATION_LOAN,"PTPTN",null,new BigDecimal("5000"),"User verified",date);
+        service.updateOutstanding(created.id(),new BigDecimal("4800"),"Checked statement",true,date.plusDays(1));
+        service.setStatus(created.id(),DebtAccountStatus.CLOSED,true,date.plusDays(1));
+        var loaded=new DebtAccountService(new DebtAccountStore(),file,()->"unused"); loaded.loadExisting();
+        assertEquals(new BigDecimal("5000.00"),loaded.getAll()[0].baselineOutstanding());
+        assertEquals(new BigDecimal("4800.00"),loaded.getAll()[0].currentOutstanding());
+        assertEquals(DebtAccountStatus.CLOSED,loaded.getAll()[0].status());
+        assertEquals("Checked statement",loaded.getAll()[0].balanceContext());
+    }
+    @Test void requiresConfirmationForOutstandingChanges() throws Exception {
+        var service=new DebtAccountService(new DebtAccountStore(),new DebtAccountFileStore(directory.resolve("debts.txt")),()->"DEBT-1");
+        service.initializeEmpty(true); LocalDate date=LocalDate.of(2026,12,3);
+        var account=service.create(DebtCategory.CREDIT_CARD,"Card",null,null,null,date);
+        assertThrows(IllegalStateException.class,()->service.updateOutstanding(account.id(),BigDecimal.TEN,"statement",false,date));
+    }
+}
