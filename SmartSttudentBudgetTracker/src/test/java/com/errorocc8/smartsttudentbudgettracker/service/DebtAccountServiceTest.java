@@ -7,6 +7,7 @@ import com.errorocc8.smartsttudentbudgettracker.model.DebtCategory;
 import com.errorocc8.smartsttudentbudgettracker.store.DebtAccountFileStore;
 import com.errorocc8.smartsttudentbudgettracker.store.DebtAccountStore;
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -35,5 +36,28 @@ class DebtAccountServiceTest {
         service.initializeEmpty(true); LocalDate date=LocalDate.of(2026,12,3);
         var account=service.create(DebtCategory.CREDIT_CARD,"Card",null,null,null,date);
         assertThrows(IllegalStateException.class,()->service.updateOutstanding(account.id(),BigDecimal.TEN,"statement",false,date));
+    }
+
+    @Test void rollsBackAccountAndHistoryWhenLifecycleSaveFails() throws Exception {
+        Path debtDirectory = directory.resolve("debt-data");
+        var file = new DebtAccountFileStore(debtDirectory.resolve("debts.txt"));
+        var service = new DebtAccountService(new DebtAccountStore(), file, () -> "DEBT-1");
+        service.initializeEmpty(true);
+        LocalDate date = LocalDate.of(2026, 12, 3);
+        var account = service.create(DebtCategory.PERSONAL_LOAN, "Study loan", null,
+                new BigDecimal("2000"), "User verified", date);
+        Path savedDirectory = directory.resolve("saved-debt-data");
+        Files.move(debtDirectory, savedDirectory);
+        Files.writeString(debtDirectory, "blocks directory creation");
+
+        assertThrows(java.io.IOException.class,
+                () -> service.setStatus(account.id(), DebtAccountStatus.CLOSED, true, date.plusDays(1)));
+
+        assertEquals(DebtAccountStatus.OPEN, service.getAll()[0].status());
+        assertEquals(1, service.getHistory().length);
+        assertEquals("CREATED", service.getHistory()[0].action());
+        var persisted = new DebtAccountFileStore(savedDirectory.resolve("debts.txt")).loadSnapshot();
+        assertEquals(DebtAccountStatus.OPEN, persisted.accounts()[0].status());
+        assertEquals(1, persisted.history().length);
     }
 }
