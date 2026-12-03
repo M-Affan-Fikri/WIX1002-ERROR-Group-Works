@@ -4,11 +4,11 @@
 |---|---|
 | Owner | Amzar — Feature 1 |
 | Status | Approved by Amzar for Debt Account foundation; integration decisions remain open |
-| Scope | Debt Account foundation only |
+| Scope | Debt Account foundation and separately stored Monthly Commitments |
 
 ## 1. Purpose
 
-Define a safe first implementation slice for Feature 1 Debt Management, based on Sections 22.1–22.8 of the approved Financial Tracker specification. This draft does not define payment allocation, monthly commitments, arrears, or debt-balance reduction.
+Define safe first implementation slices for Feature 1 Debt Management, based on Sections 22.1–22.8 of the approved Financial Tracker specification. Payment allocation, arrears, and debt-balance reduction remain deferred.
 
 ## 2. Requirements preserved
 
@@ -42,6 +42,15 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 - Persistence failure restores the previous in-memory snapshot.
 - Keep future commitments, payment allocations, arrears evidence, and history as separate record types rather than embedding them as account fields.
 
+### 3.3 Monthly Commitment slice
+
+- A commitment has its own injected stable ID, owning Debt Account ID, positive expected amount, frequency text, optional due date, and effective start/end dates.
+- Due date may be absent when the obligation has no established due date. Missing due-date information is not evidence of arrears.
+- Commitments are stored in a separate versioned `debt_commitments.txt` file and refer to the Debt Account by its existing ID.
+- Add/edit operations never create a cash transaction or change outstanding debt.
+- Only OPEN accounts accept new commitments. Previously recorded commitments remain available if the account is later closed.
+- Frequency is retained as supplied; normalization and DCRI calculation are deferred until the supported frequency vocabulary is approved.
+
 ## 4. Options considered
 
 ### Option A — Start with Debt Account records only (recommended)
@@ -58,11 +67,11 @@ No automatic outstanding-balance change is inferred from a transaction. Account 
 
 ## 5. Recommendation and phase boundary
 
-Implement Option A first. Use injected IDs without selecting a prefix or modifying the shared counter file. Do not record debt payments as new cash movements; a later allocation slice must reference the existing Feature 1 transaction. Keep monthly commitments, payment allocations, arrears, DCRI, and debt history as later slices.
+Implement Option A and the separately stored Monthly Commitment slice. Use injected IDs without selecting a prefix or modifying the shared counter file. Do not record debt payments as new cash movements; a later allocation slice must reference the existing Feature 1 transaction. Keep payment allocations, arrears, DCRI, and debt history as later slices.
 
 ## 6. Decisions deferred
 
-1. Khairul confirms the Debt Account ID prefix and shared counter service.
+1. Khairul confirms the Debt Account and Commitment ID prefixes and shared counter service.
 2. Product/backend confirms whether account name is required for every category and which account fields are mandatory by category.
 3. Product/backend confirms whether OPEN accounts may omit outstanding amount and what evidence qualifies a user-confirmed update.
 4. Product/backend defines closure eligibility and required historical debt-state retention.
@@ -71,6 +80,7 @@ Implement Option A first. Use injected IDs without selecting a prefix or modifyi
 ## 7. Review checklist
 
 - [x] Amzar approves the Debt Account foundation and proposed fields.
+- [x] Amzar approves separate Monthly Commitment records with optional due dates.
 - [ ] Khairul reviews the shared ID boundary before concrete ID integration.
 - [ ] Category-specific required fields and closure rules are confirmed or explicitly deferred.
 - [ ] Payment allocation remains out of scope until the transaction-link contract is agreed.
