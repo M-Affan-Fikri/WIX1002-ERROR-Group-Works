@@ -144,4 +144,21 @@ class SavingsServiceTest {
         assertEquals(true, service.getTargets()[0].active());
         assertEquals(0, service.getMovements().length);
     }
+
+    @Test
+    void rollsBackTargetDeletionWhenPersistenceFails() throws Exception {
+        Path savingsDirectory = directory.resolve("savings-data");
+        var file = new SavingsFileStore(savingsDirectory.resolve("savings.txt"));
+        var service = new SavingsService(new SavingsStore(), file, () -> "TARGET-B");
+        service.initialize(opening(), new SavingsTarget[]{new SavingsTarget("TARGET-A", "Laptop", new BigDecimal("100"))}, true);
+        Files.move(savingsDirectory, directory.resolve("saved-data"));
+        Files.writeString(savingsDirectory, "blocks directory creation");
+
+        assertThrows(java.io.IOException.class, () -> service.deleteTarget("TARGET-A", DATE, true));
+        assertEquals(true, service.getTargets()[0].active());
+        assertEquals(0, service.getMovements().length);
+        assertEquals(new BigDecimal("50.00"), service.getTargetBalance("TARGET-A"));
+        assertEquals(new BigDecimal("30.00"), service.getUnallocatedBalance());
+        assertEquals(new BigDecimal("100.00"), service.getTotalActualSavings());
+    }
 }
