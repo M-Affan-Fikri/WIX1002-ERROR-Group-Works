@@ -10,6 +10,7 @@
 
 ---
 
+
 ## Document Control
 
 | Item | Description |
@@ -143,77 +144,112 @@ The inventory contains six functional domains (71 components), one Goal Manageme
 
 # 3. Financial Assessment
 
-## 3.1 Five assessment domains and indicators
+## 3.1 Four Financial Health Score domains and contextual indicators
+
+The Financial Health Score (FHS) uses four domains. Financial Stability is retained as contextual information and is not an FHS domain.
 
 | Domain | Indicators | Role |
 |:-------|:-----------|:-----|
-| Spending Management | Expense-to-Income Ratio (ETIR); Spending Trend | Spending relative to income and change over time. |
-| Budget Performance | Budget Utilisation Ratio (BUR); Budget Overrun Frequency (BOF) | Budget adherence and recurring overrun. |
-| Savings Health | Emergency Savings Coverage (ESC); Emergency Savings Achievement | Emergency coverage and goal progress; ESC is the scored metric. |
-| Debt Management | Debt Commitment-to-Regular-Income Ratio (DCRI); Payment Arrears | Debt commitments and overdue obligations; context/risk only for now. |
-| Financial Stability | Net Cash Flow (NCF); Available Balance Coverage (ABC) | Cash-flow and liquidity context; not currently scored. |
+| Spending Management | Expense-to-Income Ratio (ETIR); Spending Trend | Spending relative to income and change over time. ETIR is calibrated for FHS; Spending Trend is context only. |
+| Budget Performance | Budget Utilisation Ratio (BUR); Budget Overrun Frequency (BOF) | Budget adherence and recurring overrun. Both are calibrated for FHS. |
+| Savings Health | Emergency Savings Coverage (ESC); Emergency Savings Achievement | Emergency coverage and goal progress. ESC is calibrated for FHS; Emergency Savings Achievement is context/goal progress only. |
+| Debt Management | Debt Commitment-to-Regular-Income Ratio (DCRI); Payment Arrears Score (PAS); Outstanding Debt-to-Income Ratio (ODTI) | Debt commitments, current arrears and outstanding debt burden. ODTI is mandatory for domain scoring; DCRI and PAS are supporting indicators. |
+
+Financial Stability indicators remain available for contextual assessment and insight detection, but do not contribute to FHS:
+- Net Cash Flow (NCF).
+- Available Balance Coverage (ABC).
 
 ## 3.2 Metric definitions and FHS treatment
 
 | Full name (abbreviation) | Definition | Treatment |
 |:-------------------------|:-----------|:----------|
-| Expense-to-Income Ratio (ETIR) | Net Expenses / Total Income × 100%. | Proposed score; Total Income = 0 gives INSUFFICIENT_DATA. |
+| Expense-to-Income Ratio (ETIR) | Net Expenses / Total Income × 100%. | Calibrated FHS indicator; Total Income = 0 gives INSUFFICIENT_DATA. |
 | Spending Trend | Current complete-month ETIR compared with previous complete-month ETIR. | Context only; no calibrated score. |
-| Budget Utilisation Ratio (BUR) | Net Expenses / Monthly Budget Allocation × 100%. | Proposed binary score; no division by zero. |
-| Budget Overrun Frequency (BOF) | Overrun Category-Months / Eligible Budgeted Category-Months × 100%. | Project-defined linear score; minimum 3 eligible complete months. |
-| Emergency Savings Coverage (ESC) | Liquid Emergency Savings / Average Monthly Expenses (AME), in months. | Proposed score, capped at 100. |
+| Budget Utilisation Ratio (BUR) | Aggregate eligible Net Expenses / Aggregate eligible Monthly Spending Budgets × 100%. | Calibrated binary score; exclude Unbudgeted and zero-budget categories; do not divide by zero. |
+| Budget Overrun Frequency (BOF) | Overrun Category-Months / Eligible Budgeted Category-Months × 100%. | Calibrated linear score; minimum 3 eligible complete category-month observations. Category-month eligibility follows the Feature 2 contract and must not be inferred by Feature 3. |
+| Emergency Savings Coverage (ESC) | Liquid Emergency Savings / Average Monthly Expenses (AME), in months. | Calibrated score, capped at 100. AME must be valid. |
 | Emergency Savings Achievement | Actual Emergency Savings / Emergency Savings Target × 100%. | Goal progress/context only; excluded from FHS to avoid double counting ESC. |
-| Debt Commitment-to-Regular-Income Ratio (DCRI) | Monthly Debt Commitments / Monthly Normalised Recurring Income × 100%. | Context only; no approved FHS scoring calibration. |
-| Payment Arrears | Overdue amount supported by due date and payment evidence. | Risk/context only. |
+| Debt Commitment-to-Regular-Income Ratio (DCRI) | Monthly Debt Commitments / Monthly Normalised Recurring Income (MNRI) × 100%. | Calibrated Debt Management indicator when complete commitment and income evidence is available. |
+| Payment Arrears Score (PAS) | Arithmetic mean of severity scores for all current overdue obligations with complete due-date and payment evidence. | Calibrated Debt Management indicator; equal weight per obligation, not amount-weighted. No current arrears with complete evidence gives 100. |
+| Outstanding Debt-to-Income Ratio (ODTI) | Total Outstanding Debt / (12 × MNRI) × 100%. | Mandatory calibrated Debt Management indicator. If required ODTI evidence is incomplete, Debt Management is INSUFFICIENT_DATA. |
 | Net Cash Flow (NCF) | Total Income + Refunds − Gross Expenses; equivalent to Total Income − Net Expenses under Feature 1 definitions. | Context only; not separately scored with ETIR. |
-| Available Balance Coverage (ABC) | Available Balance / AME, in months. | Context only; no approved scoring calibration. |
+| Available Balance Coverage (ABC) | Available Balance / AME, in months. | Context only; no calibrated FHS score. |
 
-## 3.3 Approved project-defined scoring proposals
+MNRI excludes one-off income, refunds, savings interest and internal transfers, consistent with the Feature 1 definition. Irregular income must not be normalised without a defensible, approved method.
 
-These scoring functions were approved as part of DR-01. They are project-defined mappings, not validated industry-wide financial health scales. They must pass all five required test categories before operational FHS use.
+## 3.3 Project-defined scoring functions
+
+These scoring functions are project-defined mappings for this application, not validated industry-wide financial health scales. Each scoring function must pass all five required test categories before operational FHS use. Debt Management scoring rules below are the selected calibration baseline for testing and remain subject to the required document review and approval process.
 
 | Indicator | Scoring proposal | Conditions and limitations |
 |:----------|:-----------------|:---------------------------|
-| ETIR | For $0 \leq ETIR \leq 100$: Score = $100 - 0.99 \times ETIR$. For $ETIR > 100$: score = 0. | At exactly 100%, score is positive (1.00); above 100%, score is 0. This is a deliberate discontinuity. Raw ETIR is retained. Total Income = 0 means INSUFFICIENT_DATA. |
+| ETIR | For $0 \leq ETIR \leq 100$: Score = $100 - 0.99 \times ETIR$. For $ETIR > 100$: score = 0. | At exactly 100%, score is 1.00; above 100%, score is 0. This is a deliberate discontinuity. Raw ETIR is retained. Total Income = 0 means INSUFFICIENT_DATA. |
 | BUR | Score = 100 when $BUR \leq 100\%$; score = 0 when $BUR > 100\%$. | Binary mapping; does not distinguish small from large overruns. Zero allocation is not divided by. |
 | BOF | Score = $100 - BOF$, where BOF is a percentage from 0 to 100. | Project-defined linear mapping; minimum 3 eligible complete category-month observations. |
-| ESC | Score = $\min(100, (ESC / 6) \times 100)$. | Six months is a project target informed by general emergency-fund guidance, not a universal student requirement. AME must be valid. |
+| ESC | Score = $\min(100, (ESC / 6) \times 100)$. | Six months is a project target, not a universal student requirement. AME must be valid. |
+| DCRI | For $0 \leq x \leq 20$: 100. For $20 < x \leq 40$: $100 - 2(x - 20)$. For $40 < x \leq 60$: $60 - 3(x - 40)$. For $x > 60$: 0. | $x$ is DCRI in percent. MNRI = 0 or incomplete monthly commitments means INSUFFICIENT_DATA. A valid zero commitment gives DCRI = 0%. |
+| ODTI | For $0 \leq x \leq 25$: 100. For $25 < x \leq 50$: $100 - 2(x - 25)$. For $50 < x \leq 75$: $50 - 2(x - 50)$. For $x > 75$: 0. | $x$ is ODTI in percent. MNRI = 0 or incomplete required outstanding-debt evidence means INSUFFICIENT_DATA; do not calculate from partial debt records. |
+| PAS | DPD 0/no current arrears: 100; 1–30 days: 80; 31–60 days: 60; 61–90 days: 30; more than 90 days: 0. | DPD is days past due for a current overdue obligation. PAS is the arithmetic mean of the applicable obligation severity scores. Incomplete evidence for any relevant obligation makes the whole PAS INSUFFICIENT_DATA. |
 
-Clamp the score to 0–100; do not alter the raw metric. Keep internal precision and display two decimal places. Round at the final result/display stage, not during intermediate calculations.
+For DCRI, ODTI and PAS:
+- Do not treat missing evidence as zero or as proof that no debt/arrears exist.
+- DCRI is INSUFFICIENT_DATA if any relevant monthly debt commitment cannot be verified.
+- ODTI is INSUFFICIENT_DATA if any required outstanding-debt input cannot be verified; no partial ODTI calculation is permitted.
+- PAS is INSUFFICIENT_DATA if any relevant payment obligation lacks complete due-date or payment evidence; no partial average is permitted.
+- PAS includes current overdue obligations only. Paid-late obligations remain historical evidence but are excluded from current PAS. A partial payment remains overdue while an unpaid balance remains. Informal debt without a due date must not be asserted as arrears.
+- If there are no active debt accounts, Debt Management is NOT_APPLICABLE rather than a zero-score domain.
+- Feature 1 remains the authoritative source owner for debt accounts, commitments, outstanding debt and payment evidence. Feature 3 must not infer principal reduction from payment amount or substitute future instalments for outstanding principal.
 
-## 3.4 Data sufficiency and FHS coverage
+Clamp calibrated scores to 0–100; do not alter raw metrics. Keep internal precision and display two decimal places. Round at the final result/display stage, not during intermediate calculations.
+
+## 3.4 Debt Management domain aggregation
+
+Debt Management uses three indicators: DCRI, PAS and ODTI. ODTI is mandatory.
+
+1. Debt Management is NOT_APPLICABLE when the user has no applicable active debt.
+2. ODTI must be eligible for the domain to receive a score. If ODTI is INSUFFICIENT_DATA or STALE, the whole Debt Management domain is INSUFFICIENT_DATA or STALE respectively; DCRI and PAS cannot substitute for ODTI.
+3. At least two of the three indicators must be eligible.
+4. If all three indicators are eligible, Debt Management is ASSESSED.
+5. If ODTI and exactly one of DCRI or PAS are eligible, Debt Management is PROVISIONAL.
+6. If ODTI is the only eligible indicator, Debt Management is INSUFFICIENT_DATA and no domain score is produced.
+7. The Debt Management domain score is the arithmetic mean of eligible indicator scores. Each eligible indicator has equal weight.
+
+For PAS, when more than one current overdue obligation exists, calculate the arithmetic mean of its obligation severity scores. Do not use the worst obligation or amount-weight the obligations.
+
+## 3.5 Data sufficiency and FHS coverage
 
 | Status | Meaning | Treatment |
 |:-------|:--------|:----------|
 | ASSESSED | All applicable indicators assessed. | Eligible for domain score. |
-| PROVISIONAL | Some but not all applicable indicators assessed. | Eligible with explicit coverage. |
-| INSUFFICIENT_DATA | No applicable indicator can be assessed because data is insufficient. | Excluded. |
+| PROVISIONAL | Some but not all applicable indicators assessed, while domain-specific minimum requirements are met. | Eligible with explicit coverage. |
+| INSUFFICIENT_DATA | Required evidence is missing or incomplete and domain-specific minimum requirements are not met. | Excluded. |
 | NOT_APPLICABLE | No relevant indicator applies to the user's circumstances. | Excluded. |
 | STALE | Source exists but is not current enough for present assessment. | Excluded until revalidated. |
 
-Show domain score, status and indicator coverage (for example, 1/2 indicators assessed). Missing indicators are not assigned zero. A stale value is not treated as current.
+Show domain score, status and indicator coverage. Missing indicators are not assigned zero. A stale value is not treated as current. For Debt Management, apply the mandatory ODTI and minimum-two-indicator rules in Section 3.4.
 
-Overall FHS is produced only when at least three of five domains are eligible. Eligible domain scores receive equal weight. Three or four eligible domains produce a PROVISIONAL overall FHS; five eligible domains produce an ASSESSED overall FHS. Fewer than three eligible domains means no overall FHS.
+Overall FHS is produced only when at least two of the four FHS domains are eligible. Eligible domain scores receive equal weight. Exactly two or three eligible domains produce a PROVISIONAL overall FHS; all four eligible domains produce an ASSESSED overall FHS. Fewer than two eligible domains means no overall FHS.
 
-## 3.5 Two-level equal weighting
+## 3.6 Two-level equal weighting
 
-Domain Score = arithmetic mean of eligible calibrated indicator scores in that domain. Overall FHS = arithmetic mean of eligible domain scores, provided at least three domains are eligible. A domain with more indicators does not receive greater overall weight.
+A domain score is the arithmetic mean of its eligible calibrated indicator scores, subject to the domain-specific eligibility rules. Overall FHS is the arithmetic mean of eligible FHS domain scores, provided at least two of the four domains are eligible. Each domain receives equal weight regardless of its number of indicators. Financial Stability is not included as an FHS domain.
 
-## 3.6 Adaptive metrics and risk indicators
+## 3.7 Adaptive metrics and risk indicators
 
 - Adaptive metrics: Income Variability, Debt Commitments, Savings Goal Progress, Income Reliability and Unusual Spending Frequency. These are contextual and do not automatically enter FHS.
 - Income Variability uses actual received income, up to six latest eligible months and at least three observations. It is contextual; it does not automatically reduce Reliable Income.
 - Debt commitments are contractual or otherwise identifiable obligations; actual payments alone do not establish all commitments.
+- NCF and ABC remain contextual Financial Stability indicators and may support insights or explanations, but they do not contribute to FHS.
 - Risk indicators are determined by Java and remain separate from FHS: negative cash flow, repeated deficits, arrears, low emergency coverage, budget overrun, declining available balance and unusual spending.
 
-## 3.7 Versioning and score-change explanation
+## 3.8 Versioning and score-change explanation
 
 - Every assessment records Metric Rule Version and Scoring Rule Version.
 - Old assessments remain immutable. Recalculation creates a new assessment record.
 - Explain changes as FINANCIAL_CHANGE, METHODOLOGY_CHANGE or COMBINED_CHANGE when evidence permits.
 - If causes cannot be separated reliably, disclose the limitation rather than asserting causation.
 
-## 3.8 Mandatory scoring tests
+## 3.9 Mandatory scoring tests
 
 | Test | Acceptance purpose |
 |:-----|:-------------------|
@@ -223,8 +259,9 @@ Domain Score = arithmetic mean of eligible calibrated indicator scores in that d
 | Missing-data testing | Confirm missing, stale and insufficient data are not treated as zero. |
 | Regression testing | Confirm changes do not break previously validated behaviour. |
 
-A scoring function cannot contribute to operational FHS until all five test categories pass. Passing software tests does not prove empirical validity.
+For the Debt Management calibration baseline, boundary tests must include DCRI 0%, 20%, 20.01%, 40%, 40.01%, 60% and 60.01%; ODTI 0%, 25%, 25.01%, 50%, 50.01%, 75% and 75.01%; and PAS DPD boundaries 0, 1, 30, 31, 60, 61, 90 and 91 days. DCRI and ODTI scores must be monotonically non-increasing as their ratios rise; PAS severity must be non-increasing as DPD rises.
 
+A scoring function cannot contribute to operational FHS until all five test categories pass. Passing software tests does not prove empirical validity.
 # 4. Financial Insights
 
 ## 4.1 Detection authority and trigger types

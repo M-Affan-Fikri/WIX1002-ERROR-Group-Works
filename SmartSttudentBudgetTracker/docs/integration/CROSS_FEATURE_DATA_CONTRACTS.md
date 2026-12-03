@@ -15,6 +15,7 @@
 
 ---
 
+
 ## 1. Purpose
 
 This document defines the logical data contracts between:
@@ -201,53 +202,60 @@ Feature 3 uses this information for:
 | Data Group | Information Required | Consumer Purpose |
 |---|---|---|
 | Transaction Records | Relevant actual Income and Expense records | Financial metrics and evidence |
-| Balance Information | Validated available balance | Liquidity and financial stability assessment |
+| Balance Information | Validated available balance | Liquidity and contextual financial stability assessment |
 | Savings Records | Savings balances, types and relevant targets | Savings assessment and goal monitoring |
 | Savings Activity | Relevant savings contributions and withdrawals | Progress and historical evidence |
-| Debt Accounts | Debt identity, status and relevant account information | Debt assessment and goal integration |
-| Outstanding Debt | Current validated outstanding amount | Debt-related assessment and monitoring |
-| Monthly Commitments | Relevant debt commitment information | Commitment and affordability analysis |
-| Payment Allocations | Validated payment allocation information | Payment progress and arrears evidence |
+| Debt Accounts | Stable debt identity, account status, classification and relevant account information | Determine applicable debt scope and lifecycle |
+| Outstanding Debt | Current validated outstanding principal/balance for each applicable debt account, with source reference and as-of date | Mandatory ODTI calculation and debt monitoring |
+| Monthly Commitments | Complete current contractual or otherwise identifiable monthly debt commitments, with period and source references | DCRI calculation |
+| Payment Allocations | Validated actual payment allocations linked to debt accounts and relevant payment evidence | Determine payment progress and reconcile arrears |
+| Payment Arrears Evidence | Due dates, amounts due, amounts paid/allocated, unpaid balances and evidence completeness for relevant obligations | PAS calculation and overdue-risk interpretation |
 | Subscription Records | Upcoming recurring commitments and relevant dates | Financial runway and forecast context |
-| Source Changes | Relevant changes to financial evidence | Snapshot and assessment currentness |
+| Source Changes | Relevant additions, modifications, closures, deletions or verification updates to financial evidence | Snapshot and assessment currentness |
 
-Only information required for a particular assessment or operation should be retrieved.
+Only information required for a particular assessment or operation should be retrieved. The exact field names, Java types and transfer-object signatures remain technical-design matters. Feature 1 remains authoritative for the meaning, validation and lifecycle of its debt records.
 
 ### 5.3 Financial Assessment Data
 
 Feature 3 may use validated Feature 1 data to calculate relevant financial indicators.
 
-Examples include:
-
 | Indicator | Relevant Source Information |
 |---|---|
 | Expense-to-Income Ratio (ETIR) | Total Income and Net Expenses |
 | Emergency Savings Coverage (ESC) | Liquid Emergency Savings and Average Monthly Expenses |
-| Debt Commitment-to-Regular-Income Ratio (DCRI) | Relevant debt commitments and regular income |
+| Debt Commitment-to-Regular-Income Ratio (DCRI) | Complete relevant monthly debt commitments and Monthly Normalised Recurring Income |
+| Payment Arrears Score (PAS) | Current overdue obligations, due dates, payment allocations, unpaid balances and completeness evidence |
+| Outstanding Debt-to-Income Ratio (ODTI) | Validated outstanding principal/balance by applicable debt account, account status, classification, as-of date and Monthly Normalised Recurring Income |
 | Net Cash Flow (NCF) | Feature 1 authoritative Net Cash Flow |
 | Available Balance Coverage (ABC) | Available Balance and relevant expense information |
 
-The approved formulas, eligibility requirements and scoring restrictions in Feature 3 remain authoritative.
+The approved formulas, eligibility requirements and scoring restrictions in Feature 3 remain authoritative. Feature 3 must not invent substitute values when required source information is missing or insufficient.
 
-Feature 3 must not invent substitute values when required source information is missing or insufficient.
+For ODTI, Feature 3 requires an authoritative current outstanding-debt amount; it must not substitute the sum of future instalments or infer outstanding principal by subtracting payment amounts from a prior balance. Closed debt accounts are excluded from current outstanding debt and current commitments in accordance with the Feature 1 lifecycle rules; historical records remain available as history. The debt classification and inclusion rules for each debt type must be confirmed by Feature 1 before ODTI is implemented. If the required debt amount, account status/classification, as-of date or income evidence is incomplete, Feature 3 must not calculate a partial ODTI.
 
 ### 5.4 Debt Management Integration
 
-Feature 1 is the authoritative owner of Debt Management.
-
-Feature 3 consumes validated debt information for assessment, insight detection and Financial Goal Management.
+Feature 1 is the authoritative owner of Debt Management. Feature 3 consumes validated debt information for assessment, insight detection and Financial Goal Management.
 
 The following distinctions must be preserved:
 
-- Debt Account.
-- Monthly Commitment.
-- Payment Allocation.
-- Outstanding Debt.
-- Debt History.
+- Debt Account and its lifecycle/status.
+- Monthly Commitment, which represents an obligation and is not interchangeable with an actual payment.
+- Payment Allocation, which links an actual payment to one or more debt accounts.
+- Outstanding Debt, which is the current validated outstanding principal/balance and is not automatically equal to future instalments.
+- Payment Arrears, which represents overdue amounts supported by due-date and payment evidence.
+- Debt History, which preserves historical information without making closed accounts current.
 
-A debt record represents one independently identifiable account or debt facility.
+A debt record represents one independently identifiable account or debt facility. Feature 3 must not independently create, overwrite or deactivate Feature 1 debt records.
 
-Feature 3 must not independently create, overwrite or deactivate Feature 1 debt records.
+For the Feature 3 assessment contract:
+
+1. DCRI requires complete relevant monthly commitments and valid Monthly Normalised Recurring Income. Actual payments alone do not establish all commitments.
+2. ODTI requires complete validated outstanding-debt information for all applicable active debt accounts and valid Monthly Normalised Recurring Income. Partial account coverage must not be presented as a complete ratio.
+3. PAS requires complete due-date and payment evidence for every relevant current obligation. Absence of a payment record alone is not proof of arrears when the underlying evidence is incomplete.
+4. A partial payment does not clear an obligation while an overdue unpaid balance remains. Paid-late obligations are historical evidence, not current arrears.
+5. Informal debt without an established due date must not be asserted as overdue solely for PAS.
+6. Feature 3 must preserve source references and evidence dates used for each assessment snapshot.
 
 ### 5.5 Financial Goal Evidence
 
@@ -354,7 +362,7 @@ The combined contract allows Feature 3 to interpret actual financial performance
 | Budget Performance | Actual eligible Net Expenses | Monthly Spending Budgets and Budget Utilisation |
 | Savings Health | Liquid Emergency Savings and actual savings evidence | Relevant planning context where applicable |
 | Debt Management | Debt Accounts, commitments and payment evidence | Relevant allocation context where applicable |
-| Financial Stability | Net Cash Flow and Available Balance | Relevant planning information where applicable |
+| Contextual financial position | Net Cash Flow and Available Balance (context only; not an FHS domain) | Relevant planning information where applicable |
 | Financial Goals | Actual financial evidence | Relevant budget and allocation evidence where applicable |
 
 This table describes logical dependencies, not a requirement that every operation must retrieve all available data.
@@ -376,15 +384,15 @@ If one required source is unavailable, Feature 3 must not silently substitute an
 
 ### 7.4 Assessment Coverage
 
-Financial Health Score must follow the approved Feature 3 eligibility rules.
+Financial Health Score must follow the Feature 3 assessment eligibility rules.
 
-Only eligible domains may contribute to the score.
+The proposed revised FHS model contains four domains: Spending Management, Budget Performance, Savings Health and Debt Management. Financial Stability remains contextual and does not contribute to FHS.
 
-At least three eligible domains are required.
+At least two of the four FHS domains must be eligible before an overall score is produced. Exactly two or three eligible domains produce a PROVISIONAL FHS; four eligible domains produce an ASSESSED FHS. Fewer than two eligible domains means no overall FHS.
 
-Data coverage must be displayed independently from the Financial Health Score.
+Debt Management has its own eligibility rule: ODTI is mandatory and at least two of DCRI, PAS and ODTI must be eligible. The detailed Feature 3 specification governs indicator-level calculation and domain aggregation.
 
-Missing or insufficient evidence must not be converted into an artificial zero score.
+Data coverage must be displayed independently from the Financial Health Score. Missing or insufficient evidence must not be converted into an artificial zero score.
 
 ## 8. Shared Source and Processing Status Contract
 
