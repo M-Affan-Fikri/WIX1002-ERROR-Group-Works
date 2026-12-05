@@ -168,3 +168,4 @@ logs/
 
 # Maven Smart Student Budget Tracker
 /SmartSttudentBudgetTracker/target/
+/SmartSttudentBudgetTracker/.maven-cache/
