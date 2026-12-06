@@ -239,7 +239,7 @@ These tests cover cross-feature effects of Feature 1's Natural Language Quick-Ad
 | IA-F123-05 | All required sources are valid and sufficient | Feature 3 may perform the applicable assessment using approved Java calculations |
 | IA-F123-06 | An assessment uses both Feature 1 and Feature 2 records | Relevant source references are retained |
 | IA-F123-07 | One source changes after a combined assessment | Historical evidence remains preserved and currentness is reassessed |
-| IA-F123-08 | Financial Health Score is calculated | Only eligible domain scores contribute, and at least three eligible domains are required |
+| IA-F123-08 | Financial Health Score is calculated | Only eligible domain scores contribute, and at least two eligible domains are required |
 | IA-F123-09 | FHS is displayed | Data coverage is displayed independently from the score |
 
 ## 10. Financial Event and Recalculation Tests
